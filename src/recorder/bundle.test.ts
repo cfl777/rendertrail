@@ -119,7 +119,86 @@ describe('bundleApp', () => {
     });
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.details.join('\n')).toContain('"B"');
+    expect(result.message).toBe('The entry file A.tsx has no export named "B".');
+    expect(result.details).toEqual(['Its exports: "A".', 'Pass one of them as exportName, or export the component to mount.']);
+  });
+
+  it('says a component is declared but not exported, and that a self-mounting entry needs an export', async () => {
+    const source = [
+      `import { createRoot } from 'react-dom/client';`,
+      `function App() { return <p>hi</p>; }`,
+      `createRoot(document.getElementById('root')!).render(<App />);`,
+    ].join('\n');
+    const named = await bundleApp({ files: [{ path: 'src/main.tsx', content: source }], entry: 'src/main.tsx', exportName: 'App' });
+    expect(named.ok).toBe(false);
+    if (named.ok) return;
+    expect(named.message).toBe('The entry file src/main.tsx has no export named "App".');
+    expect(named.details[0]).toBe('Its exports: none.');
+    expect(named.details[1]).toContain('App is declared in src/main.tsx but not exported');
+    expect(named.details[2]).toContain('mounts a component itself with createRoot');
+    const byDefault = await bundleApp({ files: [{ path: 'src/main.tsx', content: source }], entry: 'src/main.tsx', exportName: 'default' });
+    expect(byDefault.ok).toBe(false);
+    if (byDefault.ok) return;
+    expect(byDefault.message).toBe('The entry file src/main.tsx has no default export.');
+    // Not esbuild's message about the recorder's own entry file.
+    expect(byDefault.details.join(' ')).not.toContain('__entry__');
+  });
+
+  it("skips a file's own createRoot call and says so", async () => {
+    const result = await bundleApp({
+      files: [
+        {
+          path: 'main.tsx',
+          content: [
+            `import ReactDOM from 'react-dom/client';`,
+            `export default function App() { return <p>hi</p>; }`,
+            `ReactDOM.createRoot(document.getElementById('root')!).render(<App />);`,
+          ].join('\n'),
+        },
+      ],
+      entry: 'main.tsx',
+      exportName: 'default',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.stubs).toEqual(["react-dom/client (imported by main.tsx): its createRoot does nothing here; the entry's export is mounted instead"]);
+    expect(result.code).toContain('unmount() {');
+  });
+
+  it('imports images as a placeholder name and CSS modules as class names, without listing them as stubs', async () => {
+    const result = await bundleApp({
+      files: [
+        {
+          path: 'Card.tsx',
+          content: [
+            `import logo from './logo.svg';`,
+            `import photo from '../assets/photo.png?w=200';`,
+            `import styles from './Card.module.css';`,
+            `export default function Card() { return <img src={logo + photo} className={styles.card} />; }`,
+          ].join('\n'),
+        },
+      ],
+      entry: 'Card.tsx',
+      exportName: 'default',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.stubs).toEqual([]);
+    expect(result.code).toContain('"logo.svg"');
+    expect(result.code).toContain('"photo.png"');
+    expect(result.code).toMatch(/new Proxy\(\{\}, \{/);
+  });
+
+  it('lists a package imported by several files once, with every importer', async () => {
+    const result = await bundleApp({
+      files: [
+        { path: 'App.tsx', content: `import { cn } from 'cn';\nimport { B } from './B';\nexport default function App() { return <B className={cn('a')} />; }` },
+        { path: 'B.tsx', content: `import { cn } from 'cn';\nexport function B(p: { className?: string }) { return <i className={cn(p.className)} />; }` },
+      ],
+      entry: 'App.tsx',
+      exportName: 'default',
+    });
+    expect(result.ok && result.stubs).toEqual(['cn (imported by App.tsx, B.tsx)']);
   });
 });
 
