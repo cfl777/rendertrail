@@ -32,7 +32,7 @@ pinned files from GitHub, then everything runs locally with the page's network b
 | reactdev/usememo-list-fixed | react.dev useMemo sandbox | ✔ | ✔ | No main problem |
 | reactdev/memo-greeting | react.dev memo sandbox | ✔ | ✔ | No main problem |
 | reactdev/effect-todolist-clicks | react.dev "You Might Not Need an Effect" | ✘ | ✔ | Missed: each checkbox click was split in two steps; now one extra update on 3 of 3 clicks, App.js:15 |
-| reactdev/effect-todolist-typing | same, typing then clicking | ✘ | ✘ | Effect fires on 2 of 6 steps (typed letters don't trigger it): under the "half of the steps" threshold, so not reported |
+| reactdev/effect-todolist-typing | same, typing then clicking | ✘ | ✔ | Was missed: the effect runs on 2 of 6 steps (the typed letters don't re-render TodoList). With the owner-approved threshold it counts over the steps that re-render TodoList: reported |
 | reactdev/effect-editcontact | react.dev EditContact | ✘ | ✔ | Was two findings for one effect, "on 2 of 3 clicks"; now one finding (name and email), every click |
 | todomvc/react | TodoMVC (react-router-dom, classnames, CSS) | ✔ | ✔ | No main problem (Item is memo with stable props); the router is a stand-in and the answer says so |
 | react/time-slicing | React fixture (class, lodash, self-mounting) | ✘ | ⚠ | Was esbuild's `__entry__.tsx … No matching export`; now "src/index.js has no default export … it mounts a component itself, export it" |
@@ -45,7 +45,7 @@ pinned files from GitHub, then everything runs locally with the page's network b
 | excalidraw/color-input | Excalidraw ColorInput | ✔ | ✔ | No main problem; 2 packages and 6 files not sent are listed apart |
 | nextjs/with-zustand-page | Next.js with-zustand | ⚠ | ⚠ | Quotes "Store is missing the provider"; now also says to send a wrapper with the provider |
 | nextjs/with-react-hook-form | Next.js with-react-hook-form | ✘ | ⚠ | No update after typing (uncontrolled inputs). Before, it said "send these files" for react-hook-form; now it says the package's behaviour isn't recorded |
-| pattern/router-sidebar | `<Link>`, `useNavigate` | ✔ | ✔ | NavItem (memo), inline `style`, Sidebar.tsx:25 |
+| pattern/router-sidebar | `<Link>`, `useNavigate` | ✔ | ✔ | NavItem (memo), inline `style`, Sidebar.tsx:25; the stand-ins below it read "200 Link (react-router-dom stand-in)" |
 | pattern/context-provider | hook that throws without its provider | ⚠ | ⚠ | Quotes the thrown message; now adds "send a wrapper that renders the provider" |
 | pattern/zustand-store | zustand store hook | ✘ | ⚠ | Was "send these files" for zustand; now names it as the likely cause and what to do |
 | pattern/css-and-assets | CSS, CSS module, images not sent | ✘ | ✔ | Finding was right, but images were listed as files to send; now images get a placeholder name (not named in the no-network note) and CSS modules keep their class names |
@@ -63,7 +63,7 @@ pinned files from GitHub, then everything runs locally with the page's network b
 | pattern/forwardref-memo | memo(forwardRef(…)) | ✔ | ✔ | FancyRow (memo), RowList.tsx:13 |
 | pattern/self-mounting-main | main.tsx exports App and calls createRoot | ✘ | ✔ | Silently mounted the app twice into the same page (an extra update, App counted once more); now its createRoot is skipped and the answer says so |
 
-Totals: before 16 ✔, 2 ⚠, 18 ✘. After 23 ✔, 12 ⚠, 1 ✘.
+Totals: before 16 ✔, 2 ⚠, 18 ✘. After 24 ✔, 12 ⚠, 0 ✘: all 36 as expected.
 
 The first version of seven rule 1 patterns had rows too cheap to matter (0.4–0.7 ms per letter);
 Rendertrail correctly said "no main problem", since rule 1 needs 1 ms wasted per step. They now
@@ -169,9 +169,8 @@ now include `settleMs` and `settleCapped`.
 
 | What | Why | Recommendation |
 |---|---|---|
-| Rule 2 missed when other steps don't trigger the effect (effect-todolist-typing: 2 of 6 steps) | Rule 2 counts only on at least half of all steps, and typed letters are steps | **Wait for beta feedback**, then consider counting the share among the steps that update the component, or reporting it under the threshold as a smaller note. Documented in README "Limits" |
-| 8 of the 19 real cases can't be recorded as sent: 3 on a package stand-in, 4 on a missing export (they use packages too), 1 on a missing provider | Only react and react-dom are bundled; Claude sends file contents, not node_modules | **Document as a limit** (done) and **fix now in the tool description** (decision below), so Claude replaces packages before calling. Real fix is whole-app recording (HANDOFF "Not yet") |
-| A stand-in's name shows in findings: "200 Stub(react-router-dom).Link below them" | Stand-ins are named `Stub(spec).Name`; `test/golden/recorder.golden.test.ts` asserts that name | **Owner decision**: rename to `Link (stand-in)` and update that golden assertion |
+| 8 of the 19 real cases can't be recorded as sent: 3 on a package stand-in, 4 on a missing export (they use packages too), 1 on a missing provider | Only react and react-dom are bundled; Claude sends file contents, not node_modules | Documented as a limit, and the tool description now says so (decision (a) below), so Claude replaces packages before calling. Real fix is whole-app recording (HANDOFF "Not yet") |
+| Rule 2 can't show for an interaction of one click | Since decision (b), rule 2 needs at least 2 affected steps | Documented in README "Limits": click twice or more |
 | A broken memo under 1 ms per step gets a bare "No main problem" | By design (threshold) | **Wait for beta feedback**; a one-line "memo is broken here but costs only 0.4 ms" would help juniors |
 | Libraries whose behaviour is replaced (react-hook-form, react-query) record without their re-renders | Stand-ins do nothing | Said in the answer now; nothing more to do without real packages |
 
@@ -196,22 +195,36 @@ now include `settleMs` and `settleCapped`.
    The answer now names the packages and what to do, but the tester first has to accept that
    Rendertrail records a component, not their app.
 2. **"No main problem" where they expected one**: a broken memo that costs under 1 ms per step, or
-   an effect that fires only on the clicks after some typing.
+   state set in an effect during an interaction of a single click.
 3. **Example files that mount themselves** (`main.tsx` with `createRoot`) and export nothing: the
    answer now says to export the component, but Claude has to edit the file before it can be
    recorded.
 
-## Decisions for the owner
+## Owner decisions, applied (2026-11-29)
 
-- **Tool description**: add one sentence so Claude prepares the files before calling, for example
-  "Only react and react-dom are available: replace other packages (stores, routers, data
-  fetching) with small local versions or static data, and export the component to mount."
-  It changes `INSPECT_RENDER_DESCRIPTION` (and `manifest.json`, which mirrors it), so it isn't in
-  this branch.
-- **Rule 2 threshold** with mixed steps (above).
-- **Stand-in names** in findings (above).
-- **Merged rule 2 findings** keep the first setter's id (`state-in-effect:EditContact:setName`):
-  against a 0.1.0 baseline the second setter's finding shows as resolved.
+The owner approved all three after the review ("Yes, apply all three").
+
+- **(a) Tool description.** `INSPECT_RENDER_DESCRIPTION` (and `manifest.json`, and HANDOFF §5) now
+  says: "Only react and react-dom are available: replace other packages (stores, routers, data
+  fetching) with small local versions or static data, and export the component to mount." It
+  replaces the older "(replace data fetching with static data)". The corpus sends the files as they
+  are, so it measures the recorder, not this sentence; the sentence acts on what Claude sends.
+- **(b) Rule 2 threshold.** Rule 2 now counts on at least half of the steps in which that component
+  re-rendered, and on at least 2 of them (`src/analyzer/constants.ts`, HANDOFF §7). Findings carry
+  `stepsConsidered`, and the text names the denominator in plain words: "an extra update every time
+  TodoList re-rendered (2 of 6 steps)" or "on 2 of the 3 clicks that re-rendered App". Every golden
+  fixture's findings are unchanged (the analyzer's saved-trace tests and the golden runs check them,
+  must-not lists included); reactdev/effect-todolist-typing is now reported. One consequence: an
+  interaction of a single click can't show rule 2 (README "Limits").
+- **(c) Stand-in names.** A stand-in is shown as what the code calls it, then its import:
+  `Link (react-router-dom stand-in)`, `Select.Item (radix-ui stand-in)`, `Image (next/image
+  stand-in)` for a default import, so the same name from two packages stays apart. The recorder
+  golden test's assertion moved with it (`Chart (chart-lib stand-in)`). The card harness results
+  only gained `stepsConsidered`; no screenshot changed, since no harness state shows a stand-in.
+
+Still worth knowing: the merged rule 2 finding keeps the first setter's id
+(`state-in-effect:EditContact:setName`), so against a 0.1.0 baseline the second setter's finding
+shows as resolved.
 
 ## Not done
 

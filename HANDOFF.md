@@ -117,9 +117,9 @@ const InspectRenderInput = {
 
 `fixtures/laggy-search/test.json` uses the same step format.
 
-**Tool description.** Claude decides when to call the tool based on this description, so write it carefully. A starting point:
+**Tool description.** Claude decides when to call the tool based on this description, so write it carefully. The current text (updated 2026-11-29, owner-approved after the real-code check, docs/real-code-check.md: it now says only react and react-dom are available):
 
-> Record how a React component renders while someone interacts with it, and explain the main performance problem. Use it when a React UI feels slow or re-renders too often. Pass only the files needed to render the component (replace data fetching with static data), the file to mount, and a short interaction, such as typing into an input. Returns the main problem, what it costs and the line to change. To check a fix, call it again with the changed files and `baselineRunId`.
+> Record how a React component renders while someone interacts with it, and explain the main performance problem. Use it when a React UI feels slow or re-renders too often. Pass only the files needed to render the component, the file to mount, and a short interaction, such as typing into an input. Only react and react-dom are available: replace other packages (stores, routers, data fetching) with small local versions or static data, and export the component to mount. Returns the main problem, what it costs and the line to change. To check a fix, call it again with the changed files and `baselineRunId`.
 
 **Output**
 - **`content`**: text for Claude that makes sense on its own, because Claude Code shows nothing else. For the fixture:
@@ -181,7 +181,7 @@ These settings were verified on 2026-10-31 with React 19.3.1 and 18.3.1, bippy 0
 
 **Ranking and thresholds.** Keep these as constants in one file and tune them on real traces.
 - Rule 1 counts if it wastes at least 1 ms per step. Rank it by wasted ms per step.
-- Rule 2 counts if it happens on at least half of the steps.
+- Rule 2 counts if it happens on at least half of the steps in which that component re-rendered, and on at least 2 of them. (Updated 2026-11-29, owner-approved after the real-code check: before, it was half of all steps, so letters typed into a child that doesn't re-render the component hid the finding; see docs/real-code-check.md.)
 - The card's headline is the top finding; the card shows at most 3 findings.
 - Frame budget: 16.7 ms (one frame at 60 Hz).
 
