@@ -48,13 +48,13 @@ pinned files from GitHub, then everything runs locally with the page's network b
 | pattern/router-sidebar | `<Link>`, `useNavigate` | ✔ | ✔ | NavItem (memo), inline `style`, Sidebar.tsx:25 |
 | pattern/context-provider | hook that throws without its provider | ⚠ | ⚠ | Quotes the thrown message; now adds "send a wrapper that renders the provider" |
 | pattern/zustand-store | zustand store hook | ✘ | ⚠ | Was "send these files" for zustand; now names it as the likely cause and what to do |
-| pattern/css-and-assets | CSS, CSS module, images not sent | ✘ | ✔ | Finding was right, but images were listed as files to send; now images get a placeholder name and CSS modules keep their class names |
+| pattern/css-and-assets | CSS, CSS module, images not sent | ✘ | ✔ | Finding was right, but images were listed as files to send; now images get a placeholder name (not named in the no-network note) and CSS modules keep their class names |
 | pattern/alias-barrel | `@/components` barrel, `export type` | ✔ | ✔ | Avatar (memo), TeamList.tsx:15, no stubs |
 | pattern/type-only-import | `import type` from a file not sent | ✔ | ✔ | Rule 2 at UserSearch.tsx:9; the type-only file isn't reported |
 | pattern/use-client | `"use client"`, next/link, next/image | ✔ | ✔ | Rule 2 at ProductFilter.tsx:13 |
 | pattern/fetch-in-effect | fetch in useEffect, input after load | ✘ | ⚠ | Was "no element matched the selector" plus `net::ERR_FAILED`; now "No network: … GET /api/users … replace the request with static data" |
 | pattern/fetch-with-fallback | fetch to an outside API, input works anyway | ✘ | ✔ | Right answer, but the blocked request wasn't mentioned at all; now it is |
-| pattern/big-list | 10 000 rows, no memo | ✔ | ✔ | No main problem, 6–9 ms per letter here; finishes in 3 s |
+| pattern/big-list | 10 000 rows, no memo | ✔ | ✔ | No main problem, 6–11 ms per letter here (busy machine); finishes in 3 s |
 | pattern/class-parent | class parent, memo function child | ✔ | ✔ | Widget (memo), Dashboard.tsx:25 |
 | pattern/lazy-suspense | React.lazy + Suspense | ✘ | ✔ | Pointed at the JSX line (:14); now at `RAW.map(…)` (:9), like the useMemo case |
 | pattern/portal-modal | createPortal to body | ✔ | ✔ | HintList (memo), RenameDialog.tsx:29, 6 of 7 steps |
@@ -75,22 +75,38 @@ Each with the test that covers it (unit tests run without a browser; `real-code.
 
 1. **A checkbox click counted as two inputs.** Chrome fires `input` after React's click update, so
    the update an effect starts looked like new input and rule 2 was missed (react.dev TodoList).
-   Before: 3 clicks became 5 steps, no finding. After: 3 steps, rule 2 on 3 of 3. Only `keydown`
-   and `pointerdown` count now (`src/recorder/page/instrument.ts`). Test:
-   `test/golden/real-code.golden.test.ts` "keeps the update an effect starts after a checkbox click…".
+   Before: 3 clicks became 5 steps, no finding. After: 3 steps, rule 2 on 3 of 3. `input` no longer
+   counts; `keydown`, `pointerdown`, `click` and `beforeinput` do (`src/recorder/page/instrument.ts`).
+   The first version of this fix counted only `keydown` and `pointerdown`; the review found that
+   it broke typing characters outside the US keyboard (Playwright types `é` and `日` with insertText:
+   `beforeinput` and `input`, no keydown), so "héllo" lost a letter and "日本語" had no steps.
+   `beforeinput` fixes that and never fires for a checkbox; `click` and `beforeinput` also keep a
+   handler on mousedown or keydown in a step of its own, so the click or change update can't pass for
+   an effect's follow-up. One difference remains: for a letter typed with insertText, the effect's
+   update can land in the next letter's update, so rule 2 may count one letter fewer ("héllo": 4 of 5).
+   Tests: `test/golden/real-code.golden.test.ts` "keeps the update an effect starts after a checkbox
+   click…", "counts every letter of "héllo"/"日本語"…", "gives a mousedown or keydown handler its own
+   step…".
 2. **The last step's follow-up update was lost.** The recording stopped right after the last
    click, before the effect's update. Before: "an extra update on 2 of 3 clicks". After: 3 of 3.
    The recorder now waits until no update has come for 50 ms (at most 500 ms) after the last step
-   (`src/recorder/run.ts`, `settle`; `LIMITS.settleQuietMs`). Test: same golden test.
+   (`src/recorder/run.ts`, `settle`; `LIMITS.settleQuietMs`). The wait is reported in the call's
+   `_meta` timing (`settleMs`, and `settleCapped` when updates were still coming at 500 ms). Tests:
+   same golden test, `run.test.ts` "stops waiting for updates after the last step at the limit…".
 3. **Rule 1 pointed at the wrong line for a value made by a call.** `const visible = filterTodos(…)`
    was reported as "created at" the JSX line that passes it, with no fix code. Now the declaration
    line and `useMemo(() => filterTodos(todos, tab), [todos, tab])`. A hook result or an alias still
-   isn't treated as created there (`src/analyzer/source.ts`, `computedKind`). Tests:
+   isn't treated as created there (`src/analyzer/source.ts`, `computedKind`). Such a value (or one
+   with `new` or a call inside) is never offered as "move it out of the component": `new Map()`
+   there would be shared, `new Date()` frozen (`canHoist`). Tests:
    `src/analyzer/analyze.test.ts` "points at the line that computes a local value…",
-   `src/analyzer/source.test.ts` "treats a local value made by a plain call…".
+   `src/analyzer/source.test.ts` "treats a local value made by a plain call…", "doesn't hoist a value
+   made by new or a call…".
 4. **One effect setting two states gave two findings** with half a fix each. Now one finding
    naming both, costed once (`src/analyzer/rules.ts`, rule 2). Test: `analyze.test.ts` "reports two
-   setters called in the same effect as one finding…".
+   setters called in the same effect as one finding…". The finding keeps the first setter's id
+   (`state-in-effect:EditContact:setName`); compared with a 0.1.0 baseline, the second setter's
+   finding (`…:setEmail`) shows as resolved although it was only merged.
 5. **A missing export gave an internal esbuild message, or nothing at all.** `export default`
    missing: "`__entry__.tsx:2:8: No matching export in "rt-file:src/index.js"`". A missing named
    export in TypeScript is only an esbuild warning, so nothing rendered and the run waited 5 s.
@@ -99,35 +115,55 @@ Each with the test that covers it (unit tests run without a browser; `real-code.
    mounts itself (`src/recorder/bundle.ts`, `missingExport`). Tests: `src/recorder/bundle.test.ts`.
 6. **A file that mounts itself was mounted twice.** `ReactDOM.createRoot(…).render(<App />)` at the
    bottom of a main.tsx ran beside the recorder's own mount, into the same element (an extra
-   update, renders off by one). Now user code gets a `react-dom/client` whose `createRoot` does
-   nothing, and the answer says so (`bundle.ts`, `CLIENT_SHIM`). Tests: `bundle.test.ts`,
-   `src/recorder/stub-runtime.test.ts`, golden "mounts the entry's export once…".
+   update, renders off by one). Now a `createRoot` call while the files load does nothing; after the
+   recorder has mounted the entry it's the real one, so a popup a component mounts into its own
+   element still renders (the review caught that the first version no-oped that too). The answer
+   says so only for a file with a top-level `createRoot` call, as a note, and the card shows it as a
+   note, not as an import that wasn't sent (`bundle.ts`, `CLIENT_SHIM`; `ui/src/Card.tsx`). Not
+   covered: the legacy `ReactDOM.render` of React 18. Tests: `bundle.test.ts`,
+   `src/recorder/stub-runtime.test.ts` (with the popup), golden "mounts the entry's export once…",
+   `ui/src/card.test.tsx`.
 7. **Code that failed before rendering waited 5 s and said "didn't render".** Now an error before
    the first render fails at once: "Nothing rendered: the code threw an error before the component
-   could mount" (`run.ts`). Tests: `src/recorder/run.test.ts` "fails fast…", golden "fails fast and
-   points at the package stand-in…".
+   could mount" (`run.ts`). Only when the entry hadn't run yet: once it reached its `createRoot`
+   (`__RT__.entryRan`), an error (say an unhandled rejection) waits for a slow first render instead.
+   Tests: `src/recorder/run.test.ts` "fails fast…", "waits for a slow first render…", golden "fails
+   fast and points at the package stand-in…".
 8. **npm packages were described as files to send.** Every stand-in said "send these files if they
    matter", which can't be done for `zustand` or `react-redux`, and nothing linked the crash to
    them. Now packages and missing files are listed apart, each package once with all its importers,
    and an error that looks like a used stand-in (`… is not a function`, `Cannot read properties of
    null`) names the packages as the likely cause (`src/recorder/format.ts`, `src/analyzer/text.ts`,
-   `bundle.ts` `stubList`, card copy in `ui/src/Card.tsx`). Tests: `src/recorder/format.test.ts`,
-   `bundle.test.ts`.
+   `bundle.ts` `stubList`, card copy in `ui/src/Card.tsx`). A bare import from a baseUrl folder
+   (`components/Button`) resolves to the sent file, and counts as a missing file, not a package, when
+   it wasn't sent. Tests: `src/recorder/format.test.ts`, `bundle.test.ts`.
 9. **Blocked network requests were silent.** A component that fetches showed only "no element
    matched the selector" and Chrome's `net::ERR_FAILED`. Now the result says "No network: the
    recorded page has no network access, so these requests failed: GET /api/users. … replace the
-   request with static data", in errors and in normal results (`run.ts`, `blockedRequestsNote`).
-   The network golden test is untouched and passes. Tests: `run.test.ts`, golden "says the page has
-   no network…".
+   request with static data", in errors and in normal results, as its own line rather than under
+   "Errors in the page" (`run.ts`, `blockedRequestsNote`; `src/analyzer/text.ts`). Images, fonts,
+   media and stylesheets are still blocked but not named (the first version named the image
+   placeholders, so css-and-assets showed a misleading note), and query strings are dropped, since
+   they can hold keys. The network golden test is untouched and passes. Tests: `run.test.ts`,
+   `analyze.test.ts` "shows the no-network note as its own line…", golden "says the page has no
+   network…".
 10. **Images were stand-ins listed as files to send; CSS module class names were lost.** Images,
-    fonts and media now import as a placeholder name (`logo.svg`), CSS modules map each class to
-    itself (`bundle.ts`). Tests: `bundle.test.ts`, `stub-runtime.test.ts`.
+    fonts and media now import as a placeholder name (`logo.svg`), with stand-ins for named imports
+    (SVGR's `ReactComponent`); CSS modules map each class to itself, default and named. esbuild
+    errors no longer show the recorder's internal namespaces (`rt-asset:`). Tests: `bundle.test.ts`,
+    `stub-runtime.test.ts`.
 11. **`new` on a stand-in threw** ("QueryClient is not a constructor"). Stand-ins can now be
     constructed (`bundle.ts`, `construct` trap). Test: `stub-runtime.test.ts`.
 12. **A provider error got no advice.** "useTheme must be used within a ThemeProvider" now adds:
-    send a small wrapper that renders the provider, as the entry (`format.ts`). Test: `format.test.ts`.
+    send a small wrapper that renders the provider, as the entry. A canvas's "reading 'getContext'"
+    isn't taken for a provider error (`format.ts`). Test: `format.test.ts`.
 
-No golden fixture output changed; `fixtures/*/EXPECTED.md` are untouched.
+Items 1, 3, 6, 7, 8, 9 and 10 were tightened after a fresh-eyes review of the first version of
+this branch, which proved its gaps with live calls; the descriptions above are the final behaviour.
+
+No golden fixture output changed; `fixtures/*/EXPECTED.md` are untouched. One golden test
+assertion was extended: `test/golden/browser.golden.test.ts` lists each run's timing keys, which
+now include `settleMs` and `settleCapped`.
 
 ## What still fails, and why
 
@@ -174,8 +210,8 @@ No golden fixture output changed; `fixtures/*/EXPECTED.md` are untouched.
   this branch.
 - **Rule 2 threshold** with mixed steps (above).
 - **Stand-in names** in findings (above).
-- **Merged rule 2 findings** keep the first setter's id (`state-in-effect:EditContact:setName`),
-  so a baseline comparison still matches.
+- **Merged rule 2 findings** keep the first setter's id (`state-in-effect:EditContact:setName`):
+  against a 0.1.0 baseline the second setter's finding shows as resolved.
 
 ## Not done
 
