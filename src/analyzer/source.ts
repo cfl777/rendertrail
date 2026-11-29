@@ -756,9 +756,18 @@ function settersIn(fn: FunctionLike): Set<string> {
 /**
  * True when the value reads nothing declared in any function around it (parameters, locals, local
  * functions, a `.map` callback's item, a helper's variables) and doesn't use `this`: it can move to
- * module level unchanged.
+ * module level unchanged. Nothing it makes with `new` or a call: at module level that runs once
+ * (`new Map()` shared by every instance, `new Date()` frozen at load).
  */
 export function canHoist(expression: ts.Node): boolean {
+  let makesValues = false;
+  const visit = (node: ts.Node): void => {
+    if (makesValues) return;
+    if (T.isNewExpression(node) || T.isCallExpression(node) || T.isTaggedTemplateExpression(node)) makesValues = true;
+    else T.forEachChild(node, visit);
+  };
+  visit(expression);
+  if (makesValues) return false;
   const scoped = new Set<string>();
   for (let current: ts.Node | undefined = expression.parent; current; current = current.parent) {
     if (isFunctionLike(current)) for (const n of scopeNames(current)) scoped.add(n);

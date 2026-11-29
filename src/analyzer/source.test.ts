@@ -300,6 +300,25 @@ describe('canHoist, inComponentBody, dependenciesOf and setterCallsIn (scope)', 
     expect(canHoist(value('f'))).toBe(false); // a local function
   });
 
+  it("doesn't hoist a value made by new or a call (shared Map, time frozen at load)", () => {
+    const made = parse({
+      'M.tsx': [
+        'export function M() {',
+        '  const cache = new Map();',
+        '  const now = new Date();',
+        "  const ids = ['a', 'b'].map((x) => x);",
+        '  return <Row a={cache} b={now} c={ids} d={{ at: Date.now() }} e={{ fixed: 1 }} />;',
+        '}',
+      ].join('\n'),
+    });
+    const v = (prop: string) => findJsxProp(made, 'Row', prop)[0]!.valueExpression!;
+    expect(canHoist(v('a'))).toBe(false);
+    expect(canHoist(v('b'))).toBe(false);
+    expect(canHoist(v('c'))).toBe(false);
+    expect(canHoist(v('d'))).toBe(false);
+    expect(canHoist(v('e'))).toBe(true);
+  });
+
   it('offers hook code only in a component or custom hook body', () => {
     expect(inComponentBody(value('cols'))).toBe(true);
     expect(inComponentBody(value('style'))).toBe(false);
