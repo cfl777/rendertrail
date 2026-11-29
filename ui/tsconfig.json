@@ -5,6 +5,6 @@
     "types": ["vite/client"],
     "jsx": "react-jsx"
   },
-  "include": ["src", "dev", "../src/brand.ts", "../src/shared", "../src/analyzer/words.ts"],
+  "include": ["src", "dev", "../src/brand.ts", "../src/shared", "../src/analyzer/words.ts", "../src/recorder/format.ts"],
   "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "dev/vite.config.ts"]
 }

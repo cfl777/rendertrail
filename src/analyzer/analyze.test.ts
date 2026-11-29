@@ -472,6 +472,30 @@ describe('rule 2', () => {
   });
 });
 
+describe('notes in the text', () => {
+  it('shows the no-network note as its own line, not under "Errors in the page"', async () => {
+    const trace = clickTrace(2, () => 0);
+    const summary = { ...summaryOf(trace, clicks(2)), pageErrors: ['No network: the recorded page has no network access, so these requests failed: GET /api/x.', 'Uncaught: boom'] };
+    const a = await analyze({ summary, traces: [trace], files: [APP] });
+    const lines = formatAnalysis({ summary, steps: a.steps, findings: a.allFindings, keystroke: a.keystroke, runId: 'r_aaaa' }).split('\n');
+    expect(lines).toContain('No network: the recorded page has no network access, so these requests failed: GET /api/x.');
+    expect(lines).toContain('Errors in the page: Uncaught: boom');
+  });
+
+  it('lists npm packages apart from files that were not sent, and the skipped createRoot as a note', async () => {
+    const trace = clickTrace(2, () => 0);
+    const summary = {
+      ...summaryOf(trace, clicks(2)),
+      stubs: ['./missing (imported by App.tsx)', 'zustand (imported by App.tsx)', "react-dom/client (imported by main.tsx): its createRoot call while the files load does nothing; the entry's export is mounted instead"],
+    };
+    const a = await analyze({ summary, traces: [trace], files: [APP] });
+    const text = formatAnalysis({ summary, steps: a.steps, findings: a.allFindings, keystroke: a.keystroke, runId: 'r_aaaa' });
+    expect(text).toMatch(/^Stubbed imports, npm packages, replaced with stand-ins because the recorder has only react and react-dom.*: zustand \(imported by App\.tsx\)\.$/m);
+    expect(text).toMatch(/^Stubbed imports, files that weren't sent, replaced with stand-ins \(send them if they matter\): \.\/missing \(imported by App\.tsx\)\.$/m);
+    expect(text).toMatch(/^Note: react-dom\/client \(imported by main\.tsx\): its createRoot call while the files load does nothing/m);
+  });
+});
+
 describe('no input', () => {
   it('says so when no input update was recorded', async () => {
     const trace: RecordedTrace = { commits: [commit(0, 0, [r('App', null, { phase: 'mount' })])], errors: [], truncated: false };

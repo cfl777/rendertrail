@@ -48,6 +48,9 @@ function comparisonLines(c: Comparison, k: KeystrokeView): string[] {
   return lines;
 }
 
+/** How the recorder's note on blocked requests starts. */
+const NO_NETWORK = 'No network: ';
+
 /** The stubs, split into npm packages (their behaviour isn't recorded) and files that weren't sent. */
 export function stubText(stubs: readonly string[]): string[] {
   if (stubs.length === 0) return ['Stubbed imports: none.'];
@@ -107,7 +110,11 @@ export function formatAnalysis(input: TextInput): string {
     ...stubText(summary.stubs),
   );
   if (summary.truncated) lines.push(`Recording stopped after ${summary.commitCount} updates; later ones were not recorded.`);
-  if (summary.pageErrors.length) lines.push(`Errors in the page: ${summary.pageErrors.slice(0, 5).join(' | ')}`);
+  // The recorder's "No network" note (src/recorder/run.ts) is a note, not an error the page threw.
+  const network = summary.pageErrors.filter((e) => e.startsWith(NO_NETWORK));
+  const errors = summary.pageErrors.filter((e) => !e.startsWith(NO_NETWORK));
+  lines.push(...network);
+  if (errors.length) lines.push(`Errors in the page: ${errors.slice(0, 5).join(' | ')}`);
   lines.push(`Timer resolution is about ${summary.timerResolutionMs} ms; smaller differences are noise.`);
   return lines.join('\n');
 }

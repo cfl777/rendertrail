@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeSteps, formatError } from './format.js';
+import { describeSteps, formatError, isPackageSpec } from './format.js';
 import { noBrowserError } from './run.js';
 
 const steps = [
@@ -55,6 +55,30 @@ describe('format', () => {
     expect(provider).toContain('seems to need a provider from the app');
     const own = formatError({ kind: 'mount', message: 'm', details: ['Uncaught: Invalid price'], stubs: ['zustand (imported by a.ts)'] });
     expect(own).not.toContain('Likely cause');
+  });
+
+  it("doesn't read a canvas getContext error as a missing provider", () => {
+    const text = formatError({
+      kind: 'mount',
+      message: 'm',
+      details: ["Uncaught: Cannot read properties of null (reading 'getContext')"],
+      stubs: ['chart.js (imported by Chart.tsx)'],
+    });
+    expect(text).not.toContain('provider');
+    expect(text).toContain('Likely cause: a stand-in for an npm package.');
+  });
+
+  it('treats a bare import from a baseUrl folder as a missing file, and scoped or plain names as packages', () => {
+    expect(isPackageSpec('components/Button')).toBe(false);
+    expect(isPackageSpec('lib/api')).toBe(false);
+    expect(isPackageSpec('@/lib/api')).toBe(false);
+    expect(isPackageSpec('./x')).toBe(false);
+    expect(isPackageSpec('zustand')).toBe(true);
+    expect(isPackageSpec('zustand/react/shallow')).toBe(true);
+    expect(isPackageSpec('@tanstack/react-table')).toBe(true);
+    expect(isPackageSpec('next/link')).toBe(true);
+    const text = formatError({ kind: 'mount', message: 'm', details: [], stubs: ['components/Button (imported by App.tsx)'] });
+    expect(text).toMatch(/files that weren't sent[^\n]*:\n {4}- components\/Button/);
   });
 
   it("gives no hint for an error that isn't about mounting or a step", () => {

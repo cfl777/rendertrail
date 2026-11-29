@@ -22,9 +22,22 @@ function specOf(stub: string): string {
   return stub.split(' (imported by ')[0] ?? stub;
 }
 
-/** A bare import (an npm package), not a relative path or an `@/`/`~/` alias. */
+/**
+ * Folders projects import from with a tsconfig baseUrl (`components/Button`). A bare import of a file
+ * that was sent resolves to it (bundle.ts); one that starts with these and wasn't sent is a missing
+ * file, not a package.
+ */
+const BASE_URL_FOLDERS = new Set([
+  'src', 'app', 'pages', 'components', 'features', 'modules', 'views', 'screens', 'layouts', 'lib', 'utils',
+  'helpers', 'hooks', 'context', 'contexts', 'store', 'stores', 'state', 'services', 'api', 'types', 'constants',
+  'config', 'styles', 'assets', 'ui', 'shared', 'common',
+]);
+
+/** A bare import (an npm package), not a relative path, an `@/`/`~/` alias or a baseUrl folder (`components/Button`). */
 export function isPackageSpec(spec: string): boolean {
-  return !/^(\.|\/|[@~]\/)/.test(spec);
+  if (/^(\.|\/|[@~]\/)/.test(spec)) return false;
+  const [first, second] = spec.split('/');
+  return !(second !== undefined && first !== undefined && BASE_URL_FOLDERS.has(first));
 }
 
 export interface StubGroups {
@@ -68,7 +81,8 @@ function hints(error: RecordError): string[] {
   const out: string[] = [];
   const thrown = error.details.filter((d) => d.startsWith('Uncaught: '));
   const packages = [...new Set(groupStubs(error.stubs).packages.map(specOf))];
-  const needsProvider = thrown.some((d) => /provider|context|must be used within/i.test(d));
+  // Not just "context": "reading 'getContext'" (a canvas) isn't about a provider.
+  const needsProvider = thrown.some((d) => /provider|must be used within|useContext/i.test(d));
   // What using a stand-in's return value looks like: called, constructed, read or spread.
   const standInFailure = thrown.some((d) => /is not a function|is not a constructor|Cannot read propert(y|ies) of (null|undefined)|is not iterable/.test(d));
   if (packages.length && standInFailure && !needsProvider) {
