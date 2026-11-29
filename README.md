@@ -173,8 +173,8 @@ What to expect with real code (from [docs/real-code-check.md](docs/real-code-che
 - A component that needs a provider from the app (context, router, store) needs a small wrapper
   that renders the provider, sent as the entry.
 - A finding needs a cost: a broken `memo` is reported from 1 ms wasted per step, and state set in
-  an effect when it happens on at least half of the steps. Steps that don't trigger the effect
-  (typing before a click) count too.
+  an effect when it happens on at least half of the steps that re-render the component, and on at
+  least 2 of them. So an interaction of a single click never shows it: click twice or more.
 
 ## Command line
 

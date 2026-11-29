@@ -169,4 +169,34 @@ describe('real-code fixes', () => {
     expect(analysis.steps.map((s) => s.commits.length)).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
     expect(analysis.findings).toEqual([]);
   });
+
+  it('reports state set in an effect when typing into a child first (the letters don\'t re-render the parent)', async () => {
+    // Our own version of react.dev's TodoList: the input lives in a child with its own state.
+    const app = [
+      `import { useEffect, useState } from 'react';`,
+      `function NewTodo({ onAdd }: { onAdd: (text: string) => void }) {`,
+      `  const [text, setText] = useState('');`,
+      `  return <><input aria-label="New" value={text} onChange={(e) => setText(e.target.value)} /><button onClick={() => onAdd(text)}>Add</button></>;`,
+      `}`,
+      `export default function TodoList() {`,
+      `  const [todos, setTodos] = useState<string[]>([]);`,
+      `  const [count, setCount] = useState(0);`,
+      `  useEffect(() => {`,
+      `    setCount(todos.length);`,
+      `  }, [todos]);`,
+      `  return <><NewTodo onAdd={(t) => setTodos([...todos, t])} /><p>{count} todos</p></>;`,
+      `}`,
+    ].join('\n');
+    const steps: Step[] = [
+      { action: 'type', target: 'input[aria-label="New"]', text: 'milk', delayMs: 50 },
+      { action: 'click', target: 'text=Add' },
+      { action: 'click', target: 'text=Add' },
+    ];
+    const req = input({ 'TodoList.tsx': app }, 'TodoList.tsx', steps);
+    const result = await recordRender(req);
+    if (!result.ok) throw new Error(JSON.stringify(result.error, null, 2));
+    const analysis = await analyze({ summary: result.summary, traces: result.traces, files: req.files });
+    expect(analysis.findings.map((f) => [f.id, f.stepsAffected, f.stepsConsidered, f.steps])).toEqual([['state-in-effect:TodoList:setCount', 2, 2, 6]]);
+    expect(analysis.findings[0]!.texts.summary).toContain('an extra update every time TodoList re-rendered (2 of 6 steps');
+  });
 });

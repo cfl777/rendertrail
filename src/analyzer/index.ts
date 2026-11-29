@@ -64,11 +64,15 @@ export function timingFrom(summary: TraceSummary, allTraces: readonly RecordedTr
   };
 }
 
-/** Rule 1 counts at ≥ 1 ms wasted per step (mean over all steps); rule 2 on at least half the steps. */
+/**
+ * Rule 1 counts at ≥ 1 ms wasted per step (mean over all steps). Rule 2 counts on at least half of
+ * the steps in which the component re-rendered, and on at least 2 of them.
+ */
 export function passesThreshold(c: Candidate): boolean {
   if (c.steps === 0) return false;
   if (c.rule === 'unstable-prop') return c.msPerStep >= ANALYZER.unstablePropMinMsPerStep;
-  return c.stepsAffected >= c.steps * ANALYZER.stateInEffectMinStepShare;
+  const considered = c.stepsConsidered ?? c.steps;
+  return c.stepsAffected >= ANALYZER.stateInEffectMinSteps && c.stepsAffected >= considered * ANALYZER.stateInEffectMinStepShare;
 }
 
 export function rank(candidates: readonly Candidate[]): Finding[] {

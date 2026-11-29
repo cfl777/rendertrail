@@ -389,7 +389,52 @@ describe('rule 2', () => {
     return { commits, errors: [], truncated: false };
   }
 
-  it('counts only on at least half of the steps', async () => {
+  // The denominator is the steps in which the component re-rendered: typing into a child (its own
+  // state) doesn't re-render App, so those steps don't dilute rule 2 (react.dev TodoList, typing then clicking).
+  const CHILD_TYPING = [
+    file([
+      "import { useEffect, useState } from 'react';",
+      'function Draft() { const [t, setT] = useState(""); return <input value={t} onChange={(e) => setT(e.target.value)} />; }',
+      'export function App() {',
+      '  const [n, setN] = useState(0);',
+      '  const [m, setM] = useState(0);',
+      '  useEffect(() => { setM(n * 2); }, [n]);',
+      '  return <><Draft /><button onClick={() => setN(n + 1)}>{m}</button></>;',
+      '}',
+    ]),
+  ];
+  /** 6 steps: on steps in `appOn` App re-renders (and its effect follows up when in `followOn`), else only Draft does. */
+  function childTyping(appOn: number[], followOn: number[]): RecordedTrace {
+    const commits: RecordedCommit[] = [commit(0, 0, [r('App', null, { phase: 'mount' }), r('Draft', 0, { phase: 'mount' })])];
+    for (let i = 1; i <= 6; i += 1) {
+      if (!appOn.includes(i)) {
+        commits.push(commit(commits.length, i * 2, [r('Draft', null, { totalMs: 0.1, changedState: [{ hook: 0, from: '""', to: '"a"' }] })]));
+        continue;
+      }
+      commits.push(commit(commits.length, i * 2, [r('App', null, { totalMs: 0.4, ...origin() }), r('Draft', 0, { totalMs: 0.1 })]));
+      if (followOn.includes(i)) commits.push(commit(commits.length, i * 2, [r('App', null, { totalMs: 0.3, changedState: [{ hook: 1, from: '0', to: '2' }] })], 0.3));
+    }
+    return { commits, errors: [], truncated: false };
+  }
+
+  it('counts over the steps in which the component re-rendered: every time on 2 of 6 steps is reported', async () => {
+    const { a, text } = await run(childTyping([5, 6], [5, 6]), clicks(6), CHILD_TYPING);
+    expect(a.findings.map((f) => [f.id, f.stepsAffected, f.stepsConsidered, f.steps])).toEqual([['state-in-effect:App:setM', 2, 2, 6]]);
+    expect(text).toContain('App sets state inside useEffect (App.tsx:6): an extra update every time App re-rendered (2 of 6 clicks, 0.3 ms each).');
+  });
+
+  it('names the denominator when the effect follows only some of those steps', async () => {
+    const { a, text } = await run(childTyping([2, 4, 6], [4, 6]), clicks(6), CHILD_TYPING);
+    expect(a.findings.map((f) => [f.stepsAffected, f.stepsConsidered])).toEqual([[2, 3]]);
+    expect(text).toContain('an extra update on 2 of the 3 clicks that re-rendered App (0.3 ms each)');
+  });
+
+  it('stays silent under 2 affected steps, even when that is every step the component re-rendered in', async () => {
+    const { a } = await run(childTyping([6], [6]), clicks(6), CHILD_TYPING);
+    expect(a.findings).toEqual([]);
+  });
+
+  it('counts only on at least half of the steps (all of them re-render App here)', async () => {
     const files = [
       file([
         "import { useEffect, useState } from 'react';",

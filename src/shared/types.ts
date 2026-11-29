@@ -230,6 +230,8 @@ export interface Finding {
   /** Steps it happened on, out of all steps. */
   stepsAffected: number;
   steps: number;
+  /** Rule 2: the steps in which the component re-rendered, the threshold's denominator. */
+  stepsConsidered?: number;
   /** Commit indices it happened in (first run). */
   commits: number[];
   /**

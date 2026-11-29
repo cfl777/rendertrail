@@ -524,6 +524,11 @@ export function stateInEffectCandidates(ctx: RuleContext): Candidate[] {
       .filter((c) => stepIndex.has(c))
       .map((c) => ({ commit: c, step: stepIndex.get(c)!, ms: round(perCommit.get(c)!.ms), renders: perCommit.get(c)!.renders, below: {} }));
     const stepsAffected = new Set(inStepHits.map((h) => h.step)).size;
+    // The threshold's denominator: the steps in which the component re-rendered at all. Typing into
+    // a child that doesn't re-render it can't set its state, so those steps don't dilute the share.
+    const stepsConsidered = ctx.steps.filter((s) =>
+      s.commits.some((ci) => ctx.trace.commits[ci]?.rendered.some((r) => r.name === component && r.phase === 'update')),
+    ).length;
     const extra = n ? inStepHits.length / n : 0;
     const ms = costs(inStepHits, n, (h) => h.ms);
     const renders = costs(inStepHits, n, (h) => h.renders);
@@ -550,7 +555,11 @@ export function stateInEffectCandidates(ctx: RuleContext): Candidate[] {
     const extraText =
       stepsAffected === n
         ? `${times(extra)} extra update per ${ctx.unit.one} (${msText(ms.affected)})`
-        : `an extra update on ${stepsAffected} of ${count(n, ctx.unit.one, ctx.unit.many)} (${msText(ms.affected)} each)`;
+        : stepsConsidered === n
+          ? `an extra update on ${stepsAffected} of ${count(n, ctx.unit.one, ctx.unit.many)} (${msText(ms.affected)} each)`
+          : stepsAffected === stepsConsidered
+            ? `an extra update every time ${component} re-rendered (${stepsAffected} of ${count(n, ctx.unit.one, ctx.unit.many)}, ${msText(ms.affected)} each)`
+            : `an extra update on ${stepsAffected} of the ${stepsConsidered} ${ctx.unit.many} that re-rendered ${component} (${msText(ms.affected)} each)`;
     const fixShort = isReducer
       ? `derive ${stateName ?? 'it'} during render instead of dispatching from ${source.effect}`
       : `compute ${stateName ?? 'it'} during render${code ? `: ${codeText}` : ''}`;
@@ -568,6 +577,7 @@ export function stateInEffectCandidates(ctx: RuleContext): Candidate[] {
       location,
       stepsAffected,
       steps: n,
+      stepsConsidered,
       // Updates inside a step only: mount follow-ups aren't part of the interaction (nor of the cost).
       commits: inStepHits.map((h) => h.commit),
       msPerStep: ms.mean,

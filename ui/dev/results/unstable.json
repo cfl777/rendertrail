@@ -685,6 +685,7 @@
         },
         "stepsAffected": 5,
         "steps": 5,
+        "stepsConsidered": 5,
         "commits": [
           2,
           4,
