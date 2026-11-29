@@ -76,7 +76,7 @@ describe('recorder behaviour', () => {
       'context Theme changed (new reference, same value)',
     ]);
     // The stub renders as a component that renders nothing.
-    expect(summary.commits[0]?.rendered.map((g) => g.name)).toContain('Stub(chart-lib).Chart');
+    expect(summary.commits[0]?.rendered.map((g) => g.name)).toContain('Chart (chart-lib stand-in)');
     // Clicks count as input.
     expect(summary.commits.map((c) => c.trigger)).toEqual(['mount', 'input', 'input']);
   });

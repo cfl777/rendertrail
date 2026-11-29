@@ -110,4 +110,28 @@ describe('stand-ins in the bundle', () => {
     );
     expect(html).toBe('<div><b>popup</b></div>');
   });
+
+  it('names a stand-in after what the code calls it, then its import, so names from two packages stay apart', async () => {
+    const html = await mount(
+      {
+        'App.tsx': [
+          `import Image from 'next/image';`,
+          `import { Link } from 'react-router-dom';`,
+          `import { Link as NextLink } from 'next-link-ish';`,
+          `import { Select } from 'radix-ui';`,
+          `import { useQuery } from '@tanstack/react-query';`,
+          `const names = [Image, Link, NextLink, Select.Item, useQuery()].map((s) => s.displayName);`,
+          `export default function App() { return <ul>{names.map((n) => <li key={n}>{n}</li>)}</ul>; }`,
+        ].join('\n'),
+      },
+      'App.tsx',
+    );
+    expect([...html.matchAll(/<li>(.*?)<\/li>/g)].map((m) => m[1])).toEqual([
+      'Image (next/image stand-in)',
+      'Link (react-router-dom stand-in)',
+      'Link (next-link-ish stand-in)',
+      'Select.Item (radix-ui stand-in)',
+      'useQuery() (@tanstack/react-query stand-in)',
+    ]);
+  });
 });

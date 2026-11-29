@@ -88,36 +88,39 @@ export function namedImportsOf(spec: string, sources: Iterable<string>): string[
 // A harmless stand-in. As a component it renders its children (so stubbed providers and wrappers
 // don't hide the app) or nothing; as a hook (useX) it returns another stand-in, so destructuring
 // works. Any property is another stand-in, and `new` on it gives one too. React sees a plain
-// function component (no prototype, no $$typeof).
+// function component (no prototype, no $$typeof). Its name, as findings and the card show it, is
+// what the code calls it, then the import: `Link (react-router-dom stand-in)`, `Select.Item
+// (radix-ui stand-in)`; the import keeps names from different packages apart.
 const STUB_RUNTIME = `
 const UNDEFINED_KEYS = new Set(['prototype', '$$typeof', 'then', 'toJSON', '__esModule', 'defaultProps',
   'propTypes', 'contextTypes', 'childContextTypes', 'contextType', 'getDerivedStateFromProps', 'compare',
   'render', 'type', '_context', '_payload', '_init']);
 const HOOK_NAME = /^use[A-Z]/;
-function makeStub(label, isHook) {
+function makeStub(name, spec, isHook) {
   const cache = new Map();
+  const label = name + ' (' + spec + ' stand-in)';
   return new Proxy(function () {}, {
     get(target, key) {
       if (key === Symbol.toPrimitive) return () => '';
       if (key === Symbol.iterator) {
         // Array destructuring of a hook result: a few stand-ins, finite so spreading can't hang.
         return function* () {
-          for (let i = 0; i < 8; i += 1) yield makeStub(label + '[' + i + ']', false);
+          for (let i = 0; i < 8; i += 1) yield makeStub(name + '[' + i + ']', spec, false);
         };
       }
       if (typeof key === 'symbol') return undefined;
       if (key === 'displayName' || key === 'name') return label;
       if (key === 'toString' || key === 'valueOf') return () => '';
       if (UNDEFINED_KEYS.has(key)) return undefined;
-      if (!cache.has(key)) cache.set(key, makeStub(label + '.' + key, HOOK_NAME.test(key)));
+      if (!cache.has(key)) cache.set(key, makeStub(name + '.' + key, spec, HOOK_NAME.test(key)));
       return cache.get(key);
     },
     construct() {
       // new QueryClient(): another stand-in instead of a TypeError.
-      return makeStub(label + '()', false);
+      return makeStub(name + '()', spec, false);
     },
     apply(target, thisArg, args) {
-      if (isHook) return makeStub(label + '()', false);
+      if (isHook) return makeStub(name + '()', spec, false);
       const props = args[0];
       const children = props !== null && typeof props === 'object' ? props.children : undefined;
       return children === undefined || typeof children === 'function' ? null : children;
@@ -126,13 +129,25 @@ function makeStub(label, isHook) {
 }
 `;
 
-function stubModule(spec: string, names: string[]): string {
-  const label = `Stub(${spec})`;
+/** The name the files give `spec`'s default import (`import Image from 'next/image'` → Image), or null. */
+export function defaultImportOf(spec: string, sources: Iterable<string>): string | null {
+  const quoted = spec.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`\\bimport\\s+(?:type\\s+)?([A-Za-z_$][\\w$]*)\\s*(?:,[^;]*?)?\\s+from\\s*['"]${quoted}['"]`);
+  for (const source of sources) {
+    const match = pattern.exec(source);
+    if (match?.[1] && match[1] !== 'type') return match[1];
+  }
+  return null;
+}
+
+function stubModule(spec: string, names: string[], defaultName: string | null): string {
+  const base = path.posix.basename(spec);
   return [
     STUB_RUNTIME,
-    `const stub = makeStub(${JSON.stringify(label)}, ${/^use[A-Z]/.test(path.posix.basename(spec))});`,
+    `const stub = makeStub(${JSON.stringify(defaultName ?? base)}, ${JSON.stringify(spec)}, ${/^use[A-Z]/.test(base)});`,
     'export default stub;',
-    ...names.map((name) => `export const ${name} = stub[${JSON.stringify(name)}];`),
+    // Its own stand-in per name, so it's called `Link (…)`, not after the default import.
+    ...names.map((name) => `export const ${name} = makeStub(${JSON.stringify(name)}, ${JSON.stringify(spec)}, HOOK_NAME.test(${JSON.stringify(name)}));`),
   ].join('\n');
 }
 
@@ -174,9 +189,8 @@ function assetModule(spec: string, names: string[]): string {
   if (names.length === 0) return `export default ${url};`;
   return [
     STUB_RUNTIME,
-    `const stub = makeStub(${JSON.stringify(`Stub(${spec})`)}, false);`,
     `export default ${url};`,
-    ...names.map((name) => `export const ${name} = stub[${JSON.stringify(name)}];`),
+    ...names.map((name) => `export const ${name} = makeStub(${JSON.stringify(name)}, ${JSON.stringify(spec)}, false);`),
   ].join('\n');
 }
 
@@ -234,7 +248,7 @@ function virtualFiles(req: BundleRequest, entryPath: string, stubs: Map<string, 
         return { contents: files.get(args.path) ?? '', loader: loaderFor(args.path) };
       });
       pluginBuild.onLoad({ filter: /.*/, namespace: STUB_NS }, (args) => ({
-        contents: stubModule(args.path, namedImportsOf(args.path, files.values())),
+        contents: stubModule(args.path, namedImportsOf(args.path, files.values()), defaultImportOf(args.path, files.values())),
         loader: 'js',
       }));
       pluginBuild.onLoad({ filter: /.*/, namespace: EMPTY_NS }, () => ({ contents: '', loader: 'js' }));
