@@ -160,6 +160,22 @@ Not yet supported:
 - Other frameworks than React.
 - React Compiler mode.
 
+What to expect with real code (from [docs/real-code-check.md](docs/real-code-check.md)):
+
+- Only `react` and `react-dom` are available. Other npm packages (state libraries, routers, data
+  fetching, table and form libraries) are replaced with stand-ins, so what they do isn't recorded;
+  code that needs one to render (`create(…)`, `connect(…)(…)`, `useReactTable(…)`) can't be
+  recorded until it gets a small local version or static data. The answer names the packages.
+- Data the component requests never arrives (the page has no network); the answer lists the
+  blocked requests. Pass static data instead.
+- The entry file must export the component. A file that mounts itself with `createRoot` needs an
+  export too; its own `createRoot` call is skipped.
+- A component that needs a provider from the app (context, router, store) needs a small wrapper
+  that renders the provider, sent as the entry.
+- A finding needs a cost: a broken `memo` is reported from 1 ms wasted per step, and state set in
+  an effect when it happens on at least half of the steps that re-render the component, and on at
+  least 2 of them (an interaction of a single click needs only that click).
+
 ## Command line
 
 ```sh

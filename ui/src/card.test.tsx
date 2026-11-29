@@ -363,6 +363,17 @@ describe("couldn't record", () => {
     expect(h.sent).toEqual(['Fix the input and record it again.']);
   });
 
+  it("shows a skipped createRoot as a note, not as an import that wasn't sent", () => {
+    const output = parseOutput(result('error').output);
+    if (!output || !('error' in output)) throw new Error('error result expected');
+    const note = "react-dom/client (imported by main.tsx): its createRoot call while the files load does nothing; the entry's export is mounted instead";
+    const state = { ...stateOf('error'), output: { ...output, error: { ...output.error, stubs: ['zustand (imported by store.ts)', note] } } };
+    render(<Card state={state} host={host()} />);
+    const stubs = within(screen.getByRole('region', { name: 'Imports that were stubbed' })).getAllByRole('listitem');
+    expect(stubs.map((s) => s.textContent)).toEqual(['zustand (imported by store.ts)']);
+    expect(screen.getByText(`${note}.`)).toBeTruthy();
+  });
+
   it('accepts only structuredContent of this schema version', () => {
     expect(parseOutput({ schemaVersion: 2, error: { message: 'x' } })).toBeNull();
     expect(parseOutput('text')).toBeNull();

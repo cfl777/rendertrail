@@ -32,6 +32,7 @@ import {
   type JsxPropMatch,
   type ParsedFile,
   type PropValueKind,
+  type StateInEffectSource,
 } from './source.js';
 import { round } from './steps.js';
 import { msText, type UnitWords } from './words.js';
@@ -193,6 +194,7 @@ const KIND_ORDER: Record<PropValueKind, number> = {
   'local-object': 1,
   'local-array': 1,
   'local-function': 1,
+  'local-value': 1,
   prop: 2,
   other: 3,
   memoized: 4,
@@ -489,15 +491,44 @@ export function stateInEffectCandidates(ctx: RuleContext): Candidate[] {
     });
   }
 
-  const byId = new Map<string, Candidate>();
-  const n = ctx.steps.length;
+  // Setters called in the same effect (EditContact's setName and setEmail) are one problem with one
+  // fix: one finding, led by the first hook, costed once per update (the same re-render).
+  interface Member {
+    hook: number;
+    source: StateInEffectSource;
+    perCommit: Occurrence['perCommit'];
+  }
+  const sameEffect = new Map<string, { component: string; members: Member[] }>();
   for (const { component, hook, perCommit } of occurrences.values()) {
     const source = confirmStateInEffect(ctx.files, component, hook);
     if (!source) continue;
+    const key = `${component}\0${source.file.path}\0${source.effectCall.pos}`;
+    const group = sameEffect.get(key) ?? { component, members: [] };
+    group.members.push({ hook, source, perCommit });
+    sameEffect.set(key, group);
+  }
+
+  const byId = new Map<string, Candidate>();
+  const n = ctx.steps.length;
+  for (const { component, members } of sameEffect.values()) {
+    members.sort((a, b) => a.hook - b.hook);
+    const { hook, source } = members[0]!;
+    const perCommit = new Map<number, { ms: number; renders: number }>();
+    for (const m of members) {
+      for (const [c, cost] of m.perCommit) {
+        const seen = perCommit.get(c);
+        perCommit.set(c, { ms: Math.max(seen?.ms ?? 0, cost.ms), renders: Math.max(seen?.renders ?? 0, cost.renders) });
+      }
+    }
     const inStepHits: Hit[] = [...perCommit.keys()]
       .filter((c) => stepIndex.has(c))
       .map((c) => ({ commit: c, step: stepIndex.get(c)!, ms: round(perCommit.get(c)!.ms), renders: perCommit.get(c)!.renders, below: {} }));
     const stepsAffected = new Set(inStepHits.map((h) => h.step)).size;
+    // The threshold's denominator: the steps in which the component re-rendered at all. Typing into
+    // a child that doesn't re-render it can't set its state, so those steps don't dilute the share.
+    const stepsConsidered = ctx.steps.filter((s) =>
+      s.commits.some((ci) => ctx.trace.commits[ci]?.rendered.some((r) => r.name === component && r.phase === 'update')),
+    ).length;
     const extra = n ? inStepHits.length / n : 0;
     const ms = costs(inStepHits, n, (h) => h.ms);
     const renders = costs(inStepHits, n, (h) => h.renders);
@@ -508,23 +539,35 @@ export function stateInEffectCandidates(ctx: RuleContext): Candidate[] {
     const setterText = setterLine !== location.line ? ` (it calls \`${source.call.expression.getText(source.file.source)}\` on line ${setterLine})` : '';
     const inHook = source.owner !== component ? ` (in ${source.owner})` : '';
     const isReducer = source.hook === 'useReducer';
-    const arg = source.call.arguments.length === 1 ? source.call.arguments[0]! : null;
     // Only the updater form, `setX((prev) => …)`, has no plain value to compute; a value that merely contains an arrow does.
-    const code = !isReducer && source.state && arg && !isFunctionValue(arg) ? `const ${source.state} = ${textOf(source.file, arg)};` : null;
-    const stateWord =source.state ? `\`${source.state}\`` : 'the value';
+    const codeFor = (s: StateInEffectSource): string | null => {
+      const arg = s.call.arguments.length === 1 ? s.call.arguments[0]! : null;
+      return s.hook !== 'useReducer' && s.state && arg && !isFunctionValue(arg) ? `const ${s.state} = ${textOf(s.file, arg)};` : null;
+    };
+    const states = [...new Set(members.map((m) => m.source.state).filter((s): s is string => s !== null))];
+    const codes = members.map((m) => codeFor(m.source));
+    // One code line per state, only when every state has one.
+    const code = codes.every((c) => c !== null) ? codes.join(' ') : null;
+    const stateName = states.length > 1 ? `${states.slice(0, -1).join(', ')} and ${states.at(-1)}` : source.state;
+    const stateWord = states.length > 1 ? states.map((s) => `\`${s}\``).join(' and ') : source.state ? `\`${source.state}\`` : 'the value';
+    const codeText = code && members.length > 1 ? codes.map((c) => `\`${c}\``).join(' ') : code ? `\`${code}\`` : '';
     const id = `state-in-effect:${component}:${source.setter}`;
     const extraText =
       stepsAffected === n
         ? `${times(extra)} extra update per ${ctx.unit.one} (${msText(ms.affected)})`
-        : `an extra update on ${stepsAffected} of ${count(n, ctx.unit.one, ctx.unit.many)} (${msText(ms.affected)} each)`;
+        : stepsConsidered === n
+          ? `an extra update on ${stepsAffected} of ${count(n, ctx.unit.one, ctx.unit.many)} (${msText(ms.affected)} each)`
+          : stepsAffected === stepsConsidered
+            ? `an extra update every time ${component} re-rendered (${stepsAffected} of ${count(n, ctx.unit.one, ctx.unit.many)}, ${msText(ms.affected)} each)`
+            : `an extra update on ${stepsAffected} of the ${stepsConsidered} ${ctx.unit.many} that re-rendered ${component} (${msText(ms.affected)} each)`;
     const fixShort = isReducer
-      ? `derive ${source.state ?? 'it'} during render instead of dispatching from ${source.effect}`
-      : `compute ${source.state ?? 'it'} during render${code ? `: \`${code}\`` : ''}`;
+      ? `derive ${stateName ?? 'it'} during render instead of dispatching from ${source.effect}`
+      : `compute ${stateName ?? 'it'} during render${code ? `: ${codeText}` : ''}`;
     const fixLong = isReducer
       ? `Derive ${stateWord} during render instead of dispatching from ${source.effect}, and drop that dispatch.`
       : code
-        ? `Compute ${stateWord} during render instead: \`${code}\`, and remove its useState and the ${source.effect}.`
-        : `Compute ${stateWord} during render instead of storing it in state from ${source.effect}.`;
+        ? `Compute ${stateWord} during render instead: ${codeText}, and remove ${members.length > 1 ? 'their useState calls' : 'its useState'} and the ${source.effect}.`
+        : `Compute ${stateWord} during render instead of storing ${members.length > 1 ? 'them' : 'it'} in state from ${source.effect}.`;
 
     const candidate: Candidate = {
       id,
@@ -534,6 +577,7 @@ export function stateInEffectCandidates(ctx: RuleContext): Candidate[] {
       location,
       stepsAffected,
       steps: n,
+      stepsConsidered,
       // Updates inside a step only: mount follow-ups aren't part of the interaction (nor of the cost).
       commits: inStepHits.map((h) => h.commit),
       msPerStep: ms.mean,
@@ -546,7 +590,7 @@ export function stateInEffectCandidates(ctx: RuleContext): Candidate[] {
         summary: `${component} ${isReducer ? 'dispatches to its reducer' : 'sets state'} inside ${source.effect}${inHook} (${where}): ${extraText}. Fix: ${fixShort}. React Compiler doesn't fix this one.`,
         why:
           `${component} ${isReducer ? 'updates its reducer state' : 'copies a value into state'} inside ${source.effect}. React renders ${component}, runs the effect, ` +
-          `and then has to render it again with the new ${source.state ?? 'state'}: two updates where one would do.`,
+          `and then has to render it again with the new ${stateName ?? 'state'}: two updates where one would do.`,
         line: `\`${location.snippet}\` at ${where}${setterText}${inHook}.`,
         fix: `${fixLong} React Compiler doesn't fix this one.`,
       },

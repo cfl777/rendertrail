@@ -14,6 +14,14 @@ export const LIMITS = {
    * often minutes apart.
    */
   browserIdleMs: 300_000,
+  /**
+   * After the last step, the recorder waits until no update has come for settleQuietMs (at most
+   * settleMaxMs), so the update an effect starts after the last click or letter is recorded too.
+   */
+  settleQuietMs: 50,
+  settleMaxMs: 500,
+  /** After an error before the first render, how long to wait for a render anyway before giving up. */
+  mountErrorGraceMs: 300,
 } as const;
 
 /**

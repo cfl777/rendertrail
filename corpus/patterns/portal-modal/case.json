@@ -1,0 +1,24 @@
+{
+  "pattern": "Dialog rendered with createPortal into document.body; typing inside the portal",
+  "entry": "RenameDialog.tsx",
+  "steps": [
+    {
+      "action": "click",
+      "target": "text=Rename"
+    },
+    {
+      "action": "type",
+      "target": "input[aria-label=\"New name\"]",
+      "text": "report",
+      "delayMs": 100
+    }
+  ],
+  "expect": {
+    "outcome": "finding",
+    "rule": "unstable-prop",
+    "component": "HintList",
+    "prop": "labels",
+    "at": "RenameDialog.tsx:29",
+    "note": "Rule 1: HintList (memo, 200 hints) re-renders on every letter; labels={{ … }} at RenameDialog.tsx:29. The selector inside the portal must work."
+  }
+}

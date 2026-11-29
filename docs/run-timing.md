@@ -91,6 +91,7 @@ What each phase is:
 - **Page load and first render**: Chrome loads the bundle (React plus the app) and React mounts it. For laggy-search that includes 1,000 rows.
 - **Scripted waits and typing delays**: the fixed floor above.
 - **Steps, the rest**: Chrome handling each key press or click, React rendering in response (the measured work itself), and Playwright's checks that the element is ready.
+- **Settle after the last step** (since the real-code check, docs/real-code-check.md): after the last step the recorder waits until no update has come for 50 ms, at most 500 ms, so an update an effect starts after the last click is recorded. It is part of `stepsMs` (reported apart as `settleMs`; `settleCapped` says the 500 ms limit was hit). The tables below were measured before it: expect about 50 ms more per run.
 - **Read the trace**: copying the recorded trace from the page to Node.
 - **Analyze, summarize, store**: plain Node code, under 10 ms each on a warm call. The first call in a process also loads the TypeScript compiler (about 9 MB of JavaScript), which takes 200–400 ms.
 

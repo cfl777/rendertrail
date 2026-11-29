@@ -5,6 +5,7 @@
  */
 import { useState } from 'react';
 import { BRAND } from '../../src/brand';
+import { groupStubs } from '../../src/recorder/format';
 import type { Finding } from '../../src/shared/types';
 import {
   budgetSentence,
@@ -70,6 +71,8 @@ function Stopped({ problem, host }: { problem: Problem; host: HostActions }) {
 
 function CouldNotRecord({ output, host }: { output: ErrorOutput; host: HostActions }) {
   const e = output.error;
+  const stubs = groupStubs(e.stubs);
+  const replaced = e.stubs.filter((s) => !stubs.notes.includes(s));
   return (
     <main className="card" data-state="error">
       <Caption>{BRAND.displayName} · couldn't record</Caption>
@@ -80,12 +83,15 @@ function CouldNotRecord({ output, host }: { output: ErrorOutput; host: HostActio
           <code>{e.details.slice(0, 6).join('\n')}</code>
         </pre>
       )}
-      {e.stubs.length > 0 && (
+      {replaced.length > 0 && (
         <section className="stubs" aria-label="Imports that were stubbed">
           <h2>Imports that weren't sent</h2>
-          <p className="muted">They were replaced with stand-ins. If they matter, send these files too.</p>
+          <p className="muted">
+            They were replaced with stand-ins. Packages other than React can&apos;t be loaded here: replace what the component needs from
+            them with static data. Missing files: send them too.
+          </p>
           <ul className="file-chips">
-            {e.stubs.map((s) => (
+            {replaced.map((s) => (
               <li key={s}>
                 <code>{s}</code>
               </li>
@@ -93,6 +99,11 @@ function CouldNotRecord({ output, host }: { output: ErrorOutput; host: HostActio
           </ul>
         </section>
       )}
+      {stubs.notes.map((note) => (
+        <p className="muted" key={note}>
+          {note}.
+        </p>
+      ))}
       <Actions primary={{ label: 'Fix the input and try again', message: RETRY_MESSAGE }} host={host} />
     </main>
   );
@@ -104,7 +115,10 @@ function recordingNotes(output: ResultOutput): string[] {
   const notes: string[] = [];
   if (!s.stable) notes.push(`The ${s.runs} recordings didn't match exactly, so the numbers come from the first one and may be off.`);
   if (s.truncated) notes.push(`The recording stopped after ${s.commitCount} updates; later ones weren't recorded.`);
-  if (s.stubs.length) notes.push(`Stand-ins were used for imports that weren't sent: ${s.stubs.join(', ')}.`);
+  const { packages, files, notes: stubNotes } = groupStubs(s.stubs);
+  if (packages.length) notes.push(`Packages other than React were replaced with stand-ins, so what they do isn't recorded: ${packages.join(', ')}.`);
+  if (files.length) notes.push(`Stand-ins were used for imports that weren't sent: ${files.join(', ')}.`);
+  notes.push(...stubNotes.map((note) => `${note}.`));
   return notes;
 }
 

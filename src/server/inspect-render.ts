@@ -20,8 +20,9 @@ import { listRunIds, loadRun, newRunId, resolveRunsDir, saveRun } from '../store
 
 export const INSPECT_RENDER_DESCRIPTION =
   'Record how a React component renders while someone interacts with it, and explain the main performance problem. ' +
-  'Use it when a React UI feels slow or re-renders too often. Pass only the files needed to render the component ' +
-  '(replace data fetching with static data), the file to mount, and a short interaction, such as typing into an input. ' +
+  'Use it when a React UI feels slow or re-renders too often. Pass only the files needed to render the component, ' +
+  'the file to mount, and a short interaction, such as typing into an input. Only react and react-dom are available: ' +
+  'replace other packages (stores, routers, data fetching) with small local versions or static data, and export the component to mount. ' +
   'Returns the main problem, what it costs and the line to change. To check a fix, call it again with the changed files and `baselineRunId`.';
 
 function errorResult(error: RecordError): CallToolResult {

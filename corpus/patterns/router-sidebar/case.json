@@ -1,0 +1,27 @@
+{
+  "pattern": "React Router <Link> and useNavigate (package not available: stubbed), memo item with an inline style object",
+  "entry": "Sidebar.tsx",
+  "steps": [
+    {
+      "action": "type",
+      "target": "input[aria-label=\"Filter pages\"]",
+      "text": "guide",
+      "delayMs": 100
+    },
+    {
+      "action": "wait",
+      "ms": 300
+    }
+  ],
+  "expect": {
+    "outcome": "finding",
+    "rule": "unstable-prop",
+    "component": "NavItem",
+    "prop": "style",
+    "at": "Sidebar.tsx:25",
+    "textMentions": [
+      "react-router-dom"
+    ],
+    "note": "Rule 1: 200 × NavItem (memo) re-render on every letter because style={{ padding: 4 }} is a new object (Sidebar.tsx:25). react-router-dom is stubbed and the result says so; Link still renders its children."
+  }
+}

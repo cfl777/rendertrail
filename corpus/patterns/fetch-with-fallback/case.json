@@ -1,0 +1,20 @@
+{
+  "pattern": "fetch() to an outside API in useEffect, while the input works without the data",
+  "entry": "Weather.tsx",
+  "steps": [
+    {
+      "action": "type",
+      "target": "input[aria-label=\"City\"]",
+      "text": "rome",
+      "delayMs": 100
+    }
+  ],
+  "expect": {
+    "outcome": "none",
+    "textMentions": [
+      "No network: the recorded page has no network access",
+      "GET https://api.example.com/forecast?…"
+    ],
+    "note": "No main problem (typing updates Weather only). The result must say the request was blocked because the page has no network, and that the data never arrives."
+  }
+}

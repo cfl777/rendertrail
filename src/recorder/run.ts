@@ -20,6 +20,10 @@ const LAUNCH_ARGS = [
 ];
 /** Playwright's default is 3 minutes; a browser that takes this long won't record well anyway. */
 const LAUNCH_TIMEOUT_MS = 30_000;
+/** Blocked requests named in the result; the rest are counted. */
+const MAX_BLOCKED_SHOWN = 5;
+/** Chrome's console line for each blocked request: the "No network" note says it once instead. */
+const BLOCKED_CONSOLE = /^Failed to load resource: net::ERR_(FAILED|NAME_NOT_RESOLVED)/;
 const HTML =
   '<!doctype html><html><head><meta charset="utf-8"></head><body><div id="root"></div><script src="/app.js"></script></body></html>';
 
@@ -159,6 +163,48 @@ async function playStep(page: Page, step: Step): Promise<void> {
   }
 }
 
+/**
+ * Waits until no new update has come for LIMITS.settleQuietMs, at most LIMITS.settleMaxMs: an
+ * effect's update after the last step lands after the step itself has finished.
+ */
+async function settle(page: Page, timing: RunTiming): Promise<void> {
+  const start = performance.now();
+  const count = async (): Promise<number> => Number(await page.evaluate('window.__RT__.commits.length'));
+  const end = start + LIMITS.settleMaxMs;
+  let last = await count();
+  timing.settleCapped = true;
+  while (performance.now() < end) {
+    await page.waitForTimeout(LIMITS.settleQuietMs);
+    const now = await count();
+    if (now === last) {
+      timing.settleCapped = false;
+      break;
+    }
+    last = now;
+  }
+  timing.settleMs = since(start);
+}
+
+/** Blocked, but not named in the "No network" note. */
+const QUIET_RESOURCES = new Set(['image', 'font', 'media', 'stylesheet']);
+
+/** A blocked URL as the result shows it: the page's own origin as `/`, and no query string (it may hold a key). */
+export function shownUrl(url: string): string {
+  const local = url.startsWith(`${ORIGIN}/`) ? url.slice(ORIGIN.length) : url;
+  const query = local.search(/[?#]/);
+  return query < 0 ? local : `${local.slice(0, query)}?…`;
+}
+
+/** The page has no network: what it tried to load, in one line for the result. */
+export function blockedRequestsNote(blocked: readonly string[]): string {
+  const shown = blocked.slice(0, MAX_BLOCKED_SHOWN).join(', ');
+  const more = blocked.length > MAX_BLOCKED_SHOWN ? ` and ${blocked.length - MAX_BLOCKED_SHOWN} more` : '';
+  return (
+    `No network: the recorded page has no network access, so these requests failed: ${shown}${more}. ` +
+    'Data the component requests never arrives; replace the request with static data (props, or a local file that exports it).'
+  );
+}
+
 async function recordInPage(
   page: Page,
   instrumentation: string,
@@ -168,13 +214,30 @@ async function recordInPage(
 ): Promise<RecordedTrace> {
   let start = performance.now();
   await page.addInitScript({ content: instrumentation });
+  // An error before the first render (often a stand-in used at module level) fails fast instead of
+  // waiting out the mount timeout.
+  let onError: (() => void) | undefined;
+  const errored = new Promise<'error'>((resolve) => {
+    onError = () => setTimeout(() => resolve('error'), LIMITS.mountErrorGraceMs);
+    page.once('pageerror', onError);
+  });
   await page.goto(`${ORIGIN}/`);
-  try {
-    await page.waitForFunction('window.__RT__ && window.__RT__.commits.length > 0', null, {
-      timeout: LIMITS.actionTimeoutMs,
-    });
-  } catch {
-    throw new RecorderError('mount', `The component didn't render within ${LIMITS.actionTimeoutMs / 1000} s.`, pageErrors);
+  const firstRender = page
+    .waitForFunction('window.__RT__ && window.__RT__.commits.length > 0', null, { timeout: LIMITS.actionTimeoutMs })
+    .then(() => 'mounted' as const, () => 'timeout' as const);
+  let outcome = await Promise.race([firstRender, errored]);
+  if (onError) page.off('pageerror', onError);
+  if (outcome === 'error') {
+    // The entry got to its createRoot (bundle.ts sets entryRan): the error came from code that runs
+    // later, such as an unhandled rejection, and the first render may just be slow. Wait for it.
+    const entryRan = await page.evaluate('Boolean(window.__RT__ && window.__RT__.entryRan)').catch(() => false);
+    if (entryRan === true) outcome = await firstRender;
+  }
+  const commits = outcome === 'mounted' ? 1 : Number(await page.evaluate('window.__RT__ ? window.__RT__.commits.length : 0').catch(() => 0));
+  if (commits === 0) {
+    throw outcome === 'error'
+      ? new RecorderError('mount', 'Nothing rendered: the code threw an error before the component could mount.', pageErrors)
+      : new RecorderError('mount', `The component didn't render within ${LIMITS.actionTimeoutMs / 1000} s.`, pageErrors);
   }
   const mounted = await page.evaluate('window.__RT__.commits[0].rendered.length');
   if (mounted === 0 && pageErrors.length > 0) {
@@ -195,6 +258,7 @@ async function recordInPage(
       throw new RecorderError('step', `${describeStep(step, index)} failed: ${reason}.`, pageErrors);
     }
   }
+  await settle(page, timing);
   timing.stepsMs = since(start);
   timing.scriptedMs = steps.reduce((sum, step) => sum + scriptedDelayMs(step), 0);
 
@@ -222,10 +286,14 @@ export async function runOnce(
   signal?: AbortSignal,
 ): Promise<RunOutput> {
   const runStart = performance.now();
-  const timing: RunTiming = { contextMs: 0, loadMountMs: 0, stepsMs: 0, scriptedMs: 0, collectMs: 0, closeMs: 0, totalMs: 0 };
+  const timing: RunTiming = { contextMs: 0, loadMountMs: 0, stepsMs: 0, settleMs: 0, settleCapped: false, scriptedMs: 0, collectMs: 0, closeMs: 0, totalMs: 0 };
   const pageErrors: string[] = [];
   const keep = (text: string): void => {
     if (pageErrors.length < MAX_PAGE_ERRORS) pageErrors.push(text);
+  };
+  const blocked = new Set<string>();
+  const block = (kind: string, url: string): void => {
+    blocked.add(`${kind} ${shownUrl(url)}`);
   };
   // Context-wide, so popups (window.open) get the same rules; service workers can't bypass routes.
   const contextReady = browser.newContext({ serviceWorkers: 'block' });
@@ -236,14 +304,20 @@ export async function runOnce(
       const url = route.request().url();
       if (url === `${ORIGIN}/`) return route.fulfill({ contentType: 'text/html', body: HTML });
       if (url === `${ORIGIN}/app.js`) return route.fulfill({ contentType: 'text/javascript', body: app });
+      // Images, fonts, media and stylesheets are blocked too, but they're not data the component
+      // waits for (an image import is a placeholder name), so they aren't named in the note.
+      if (!QUIET_RESOURCES.has(route.request().resourceType())) block(route.request().method(), url);
       return route.abort(); // the recorded code gets no network access
     });
-    await context.routeWebSocket(/.*/, (ws) => ws.close());
+    await context.routeWebSocket(/.*/, (ws) => {
+      block('WebSocket', ws.url());
+      ws.close();
+    });
     const page = await context.newPage();
     timing.contextMs = since(runStart);
     page.on('pageerror', (error) => keep(`Uncaught: ${error.message}`));
     page.on('console', (message) => {
-      if (message.type() === 'error') keep(`console.error: ${message.text()}`);
+      if (message.type() === 'error' && !BLOCKED_CONSOLE.test(message.text())) keep(`console.error: ${message.text()}`);
     });
     return recordInPage(page, instrumentation, steps, pageErrors, timing);
   };
@@ -270,6 +344,8 @@ export async function runOnce(
   }
   clearTimeout(timer);
   if (onAbort) signal?.removeEventListener('abort', onAbort);
+  // First, so it's never cut by MAX_PAGE_ERRORS. A RecorderError's details are this same array.
+  if (blocked.size) pageErrors.unshift(blockedRequestsNote([...blocked]));
 
   const closeStart = performance.now();
   const closed = await settlesWithin(

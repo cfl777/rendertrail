@@ -3,7 +3,7 @@
  * nothing else: cost per step against the frame budget, numbered findings with the line and the
  * fix, the comparison, the run id, and a short note on the raw recording.
  */
-import { describeSteps } from '../recorder/format.js';
+import { describeSteps, FILES_TEXT, groupStubs, PACKAGES_TEXT } from '../recorder/format.js';
 import type { Comparison, Finding, InteractionStep, KeystrokeView, TraceSummary } from '../shared/types.js';
 import { ANALYZER } from './constants.js';
 import { msText } from './words.js';
@@ -48,6 +48,20 @@ function comparisonLines(c: Comparison, k: KeystrokeView): string[] {
   return lines;
 }
 
+/** How the recorder's note on blocked requests starts. */
+const NO_NETWORK = 'No network: ';
+
+/** The stubs, split into npm packages (their behaviour isn't recorded) and files that weren't sent. */
+export function stubText(stubs: readonly string[]): string[] {
+  if (stubs.length === 0) return ['Stubbed imports: none.'];
+  const { packages, files, notes } = groupStubs(stubs);
+  return [
+    ...(packages.length ? [`Stubbed imports, ${PACKAGES_TEXT}: ${packages.join('; ')}.`] : []),
+    ...(files.length ? [`Stubbed imports, ${FILES_TEXT}: ${files.join('; ')}.`] : []),
+    ...notes.map((note) => `Note: ${note}.`),
+  ];
+}
+
 export function formatAnalysis(input: TextInput): string {
   const { summary, keystroke: k, findings } = input;
   const lines: string[] = [];
@@ -64,7 +78,7 @@ export function formatAnalysis(input: TextInput): string {
     if (shown.length === 0) {
       lines.push(
         `No main problem found: no memo component re-rendered with only unchanged props for ${ANALYZER.unstablePropMinMsPerStep} ms or more per ${k.unit}, ` +
-          `and no component set state inside an effect on at least half of the ${k.unit}s.`,
+          `and no component set state inside an effect on at least half of the ${k.unit}s that re-rendered it (and at least 2 when there was more than one).`,
         `Raw cost per ${k.unit} (median of ${plural(k.steps, k.unit)}): ${msText(k.msPerStep)}, ${rounded(k.rendersPerStep)} component renders.`,
       );
     }
@@ -93,12 +107,14 @@ export function formatAnalysis(input: TextInput): string {
       : `UNSTABLE: render counts differed between runs; the findings come from run 1. ${summary.instability.slice(0, 3).join(' ')}`,
     `${summary.commitCount} updates: 1 mount, ${plural(k.steps, 'step')} after input (${inSteps} updates), ${summary.commitCount - 1 - inSteps} later (timers or other non-input updates).`,
     `Renders after mount: ${renders.join(', ') || 'none'}.`,
-    summary.stubs.length
-      ? `Stubbed imports (not in the files; replaced with stand-ins, send these files if they matter): ${summary.stubs.join('; ')}.`
-      : 'Stubbed imports: none.',
+    ...stubText(summary.stubs),
   );
   if (summary.truncated) lines.push(`Recording stopped after ${summary.commitCount} updates; later ones were not recorded.`);
-  if (summary.pageErrors.length) lines.push(`Errors in the page: ${summary.pageErrors.slice(0, 5).join(' | ')}`);
+  // The recorder's "No network" note (src/recorder/run.ts) is a note, not an error the page threw.
+  const network = summary.pageErrors.filter((e) => e.startsWith(NO_NETWORK));
+  const errors = summary.pageErrors.filter((e) => !e.startsWith(NO_NETWORK));
+  lines.push(...network);
+  if (errors.length) lines.push(`Errors in the page: ${errors.slice(0, 5).join(' | ')}`);
   lines.push(`Timer resolution is about ${summary.timerResolutionMs} ms; smaller differences are noise.`);
   return lines.join('\n');
 }

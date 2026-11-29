@@ -1,0 +1,23 @@
+{
+  "pattern": "@/ path alias to a barrel index.ts that re-exports components (plus export type)",
+  "entry": "src/features/TeamList.tsx",
+  "steps": [
+    {
+      "action": "type",
+      "target": "input[aria-label=\"Note\"]",
+      "text": "hello",
+      "delayMs": 100
+    }
+  ],
+  "expect": {
+    "outcome": "finding",
+    "rule": "unstable-prop",
+    "component": "Avatar",
+    "prop": "user",
+    "at": "src/features/TeamList.tsx:15",
+    "textMentions": [
+      "Stubbed imports: none."
+    ],
+    "note": "Rule 1: 300 × Avatar (memo) re-render; user={{ … }} is a new object at TeamList.tsx:15. No stubs: @/components and @/lib/format resolve to the sent files."
+  }
+}

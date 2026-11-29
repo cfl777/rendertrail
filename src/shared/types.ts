@@ -230,6 +230,8 @@ export interface Finding {
   /** Steps it happened on, out of all steps. */
   stepsAffected: number;
   steps: number;
+  /** Rule 2: the steps in which the component re-rendered, the threshold's denominator. */
+  stepsConsidered?: number;
   /** Commit indices it happened in (first run). */
   commits: number[];
   /**
@@ -333,8 +335,12 @@ export interface RunTiming {
   contextMs: number;
   /** Instrumentation script, page load and the first render. */
   loadMountMs: number;
-  /** All steps, scripted delays included. */
+  /** All steps, scripted delays included, and the settle wait after the last step. */
   stepsMs: number;
+  /** The part of stepsMs spent waiting after the last step until no update came for LIMITS.settleQuietMs. */
+  settleMs: number;
+  /** True when updates were still coming at LIMITS.settleMaxMs (a timer or an animation kept going). */
+  settleCapped: boolean;
   /** The part of stepsMs the steps ask for: `wait` steps plus typing delays (characters × delayMs). */
   scriptedMs: number;
   /** Reading the trace out of the page. */

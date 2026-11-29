@@ -228,6 +228,29 @@ describe('rule 1', () => {
     expect(a.keystroke.headline).toBe("On 2 of 5 clicks, it re-renders Row, which didn't change.");
   });
 
+  it('points at the line that computes a local value with a call, not the line that passes it (react.dev useMemo)', async () => {
+    const list = file([
+      "import { memo, useState } from 'react';",
+      "import { filterTodos } from './utils';",
+      'const Row = memo(function Row(props: { onPick: unknown[] }) { return <li />; });',
+      'export function App({ todos, tab }: { todos: string[]; tab: string }) {',
+      '  const [n, setN] = useState(0);',
+      '  const visibleTodos = filterTodos(todos, tab);',
+      '  return (',
+      '    <ul onClick={() => setN(n + 1)}>',
+      '      <Row onPick={visibleTodos} />',
+      '    </ul>',
+      '  );',
+      '}',
+    ]);
+    const { a } = await run(clickTrace(3, () => 2, 'array'), clicks(3), [list]);
+    expect(a.findings).toHaveLength(1);
+    const f = a.findings[0]!;
+    expect(f.location).toEqual({ file: 'App.tsx', line: 6, snippet: 'visibleTodos = filterTodos(todos, tab)' });
+    expect(f.texts.summary).toContain('created at App.tsx:6');
+    expect(f.texts.fix).toContain('const visibleTodos = useMemo(() => filterTodos(todos, tab), [todos, tab]);');
+  });
+
   it('skips a function prop the source does not show as created in a render (it may capture new values)', async () => {
     const passed = file([
       "import { memo, useState } from 'react';",
@@ -366,7 +389,78 @@ describe('rule 2', () => {
     return { commits, errors: [], truncated: false };
   }
 
-  it('counts only on at least half of the steps', async () => {
+  // The denominator is the steps in which the component re-rendered: typing into a child (its own
+  // state) doesn't re-render App, so those steps don't dilute rule 2 (react.dev TodoList, typing then clicking).
+  const CHILD_TYPING = [
+    file([
+      "import { useEffect, useState } from 'react';",
+      'function Draft() { const [t, setT] = useState(""); return <input value={t} onChange={(e) => setT(e.target.value)} />; }',
+      'export function App() {',
+      '  const [n, setN] = useState(0);',
+      '  const [m, setM] = useState(0);',
+      '  useEffect(() => { setM(n * 2); }, [n]);',
+      '  return <><Draft /><button onClick={() => setN(n + 1)}>{m}</button></>;',
+      '}',
+    ]),
+  ];
+  /** 6 steps: on steps in `appOn` App re-renders (and its effect follows up when in `followOn`), else only Draft does. */
+  function childTyping(appOn: number[], followOn: number[]): RecordedTrace {
+    const commits: RecordedCommit[] = [commit(0, 0, [r('App', null, { phase: 'mount' }), r('Draft', 0, { phase: 'mount' })])];
+    for (let i = 1; i <= 6; i += 1) {
+      if (!appOn.includes(i)) {
+        commits.push(commit(commits.length, i * 2, [r('Draft', null, { totalMs: 0.1, changedState: [{ hook: 0, from: '""', to: '"a"' }] })]));
+        continue;
+      }
+      commits.push(commit(commits.length, i * 2, [r('App', null, { totalMs: 0.4, ...origin() }), r('Draft', 0, { totalMs: 0.1 })]));
+      if (followOn.includes(i)) commits.push(commit(commits.length, i * 2, [r('App', null, { totalMs: 0.3, changedState: [{ hook: 1, from: '0', to: '2' }] })], 0.3));
+    }
+    return { commits, errors: [], truncated: false };
+  }
+
+  it('counts over the steps in which the component re-rendered: every time on 2 of 6 steps is reported', async () => {
+    const { a, text } = await run(childTyping([5, 6], [5, 6]), clicks(6), CHILD_TYPING);
+    expect(a.findings.map((f) => [f.id, f.stepsAffected, f.stepsConsidered, f.steps])).toEqual([['state-in-effect:App:setM', 2, 2, 6]]);
+    expect(text).toContain('App sets state inside useEffect (App.tsx:6): an extra update every time App re-rendered (2 of 6 clicks, 0.3 ms each).');
+  });
+
+  it('names the denominator when the effect follows only some of those steps', async () => {
+    const { a, text } = await run(childTyping([2, 4, 6], [4, 6]), clicks(6), CHILD_TYPING);
+    expect(a.findings.map((f) => [f.stepsAffected, f.stepsConsidered])).toEqual([[2, 3]]);
+    expect(text).toContain('an extra update on 2 of the 3 clicks that re-rendered App (0.3 ms each)');
+  });
+
+  it('stays silent under 2 affected steps, even when that is every step the component re-rendered in', async () => {
+    const { a } = await run(childTyping([6], [6]), clicks(6), CHILD_TYPING);
+    expect(a.findings).toEqual([]);
+  });
+
+  it('reports a single click whose effect sets state: an interaction of one step needs one hit', async () => {
+    const files = [
+      file([
+        "import { useEffect, useState } from 'react';",
+        'export function App() {',
+        '  const [n, setN] = useState(0);',
+        '  const [m, setM] = useState(0);',
+        '  useEffect(() => { setM(n * 2); }, [n]);',
+        '  return <button onClick={() => setN(n + 1)}>{m}</button>;',
+        '}',
+      ]),
+    ];
+    const trace: RecordedTrace = {
+      commits: [
+        commit(0, 0, [r('App', null, { phase: 'mount' })]),
+        commit(1, 2, [r('App', null, { totalMs: 1, ...origin() })]),
+        commit(2, 2, [r('App', null, { totalMs: 0.5, changedState: [{ hook: 1, from: '0', to: '2' }] })], 0.5),
+      ],
+      errors: [],
+      truncated: false,
+    };
+    const { a, text } = await run(trace, clicks(1), files);
+    expect(a.findings.map((f) => [f.id, f.stepsAffected, f.steps])).toEqual([['state-in-effect:App:setM', 1, 1]]);
+    expect(text).toContain('App sets state inside useEffect');
+  });
+
+  it('counts only on at least half of the steps (all of them re-render App here)', async () => {
     const files = [
       file([
         "import { useEffect, useState } from 'react';",
@@ -402,6 +496,31 @@ describe('rule 2', () => {
     expect(byComponent).toEqual({ A: 1, B: 3 });
   });
 
+  it('reports two setters called in the same effect as one finding, costed once (react.dev EditContact)', async () => {
+    const files = [
+      file([
+        "import { useEffect, useState } from 'react';",
+        'export function App({ saved }: { saved: { name: string; email: string } }) {',
+        '  const [name, setName] = useState(saved.name);',
+        '  const [email, setEmail] = useState(saved.email);',
+        '  useEffect(() => {',
+        '    setName(saved.name);',
+        '    setEmail(saved.email);',
+        '  }, [saved]);',
+        '  return <p>{name} {email}</p>;',
+        '}',
+      ]),
+    ];
+    const extra = () => [r('App', null, { totalMs: 0.5, changedState: [{ hook: 0, from: '"a"', to: '"b"' }, { hook: 1, from: '"c"', to: '"d"' }] })];
+    const { a } = await run(followUps([1, 2, 3, 4], extra), clicks(4), files);
+    expect(a.findings).toHaveLength(1);
+    const f = a.findings[0]!;
+    expect(f).toMatchObject({ id: 'state-in-effect:App:setName', location: { line: 5 }, msPerStep: 0.5, stepsAffected: 4, extraUpdatesPerStep: 1 });
+    expect(f.texts.summary).toContain('Fix: compute name and email during render: `const name = saved.name;` `const email = saved.email;`.');
+    expect(f.texts.fix).toContain('Compute `name` and `email` during render instead');
+    expect(f.texts.fix).toContain('remove their useState calls');
+  });
+
   it('gives no `const s = …` code for a useReducer dispatch, and says to derive it instead', async () => {
     const files = [
       file([
@@ -421,6 +540,30 @@ describe('rule 2', () => {
     expect(f.texts.fix).toContain('Derive `s` during render instead of dispatching from useEffect');
     expect(f.texts.fix).not.toContain('const s =');
     expect(f.texts.summary).toContain('dispatches to its reducer inside useEffect');
+  });
+});
+
+describe('notes in the text', () => {
+  it('shows the no-network note as its own line, not under "Errors in the page"', async () => {
+    const trace = clickTrace(2, () => 0);
+    const summary = { ...summaryOf(trace, clicks(2)), pageErrors: ['No network: the recorded page has no network access, so these requests failed: GET /api/x.', 'Uncaught: boom'] };
+    const a = await analyze({ summary, traces: [trace], files: [APP] });
+    const lines = formatAnalysis({ summary, steps: a.steps, findings: a.allFindings, keystroke: a.keystroke, runId: 'r_aaaa' }).split('\n');
+    expect(lines).toContain('No network: the recorded page has no network access, so these requests failed: GET /api/x.');
+    expect(lines).toContain('Errors in the page: Uncaught: boom');
+  });
+
+  it('lists npm packages apart from files that were not sent, and the skipped createRoot as a note', async () => {
+    const trace = clickTrace(2, () => 0);
+    const summary = {
+      ...summaryOf(trace, clicks(2)),
+      stubs: ['./missing (imported by App.tsx)', 'zustand (imported by App.tsx)', "react-dom/client (imported by main.tsx): its createRoot call while the files load does nothing; the entry's export is mounted instead"],
+    };
+    const a = await analyze({ summary, traces: [trace], files: [APP] });
+    const text = formatAnalysis({ summary, steps: a.steps, findings: a.allFindings, keystroke: a.keystroke, runId: 'r_aaaa' });
+    expect(text).toMatch(/^Stubbed imports, npm packages, replaced with stand-ins because the recorder has only react and react-dom.*: zustand \(imported by App\.tsx\)\.$/m);
+    expect(text).toMatch(/^Stubbed imports, files that weren't sent, replaced with stand-ins \(send them if they matter\): \.\/missing \(imported by App\.tsx\)\.$/m);
+    expect(text).toMatch(/^Note: react-dom\/client \(imported by main\.tsx\): its createRoot call while the files load does nothing/m);
   });
 });
 

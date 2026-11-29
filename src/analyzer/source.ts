@@ -533,6 +533,8 @@ export type PropValueKind =
   | 'local-object'
   | 'local-array'
   | 'local-function'
+  /** A local variable made by a call in the component: `const visible = filterTodos(todos, tab)`. */
+  | 'local-value'
   | 'memoized'
   | 'prop'
   | 'other';
@@ -571,6 +573,21 @@ function literalKind(expr: ts.Expression, scope: 'inline' | 'local'): PropValueK
     if (name === 'useMemo' || name === 'useCallback') return 'memoized';
   }
   return null;
+}
+
+/**
+ * A local value computed by a plain call or `new` (`filterTodos(todos, tab)`, `items.filter(…)`)
+ * is created where it's declared, like a literal. A hook's result isn't (it can't go in useMemo),
+ * nor is an alias of something else (`const x = props.y`).
+ */
+function computedKind(expr: ts.Expression): PropValueKind {
+  const e = unwrap(expr);
+  if (T.isNewExpression(e)) return 'local-value';
+  if (T.isCallExpression(e)) {
+    const name = calleeName(e);
+    return name && isHookName(name) ? 'other' : 'local-value';
+  }
+  return 'other';
 }
 
 /** The prop name a parameter binding reads: `{ filters }` → filters, `{ filters: f }` (asked for f) → filters. */
@@ -622,7 +639,7 @@ function classify(attribute: ts.JsxAttribute): Classified {
     walkBody(scope, (node) => {
       if (found.value) return;
       if (T.isVariableDeclaration(node) && T.isIdentifier(node.name) && node.name.text === name && node.initializer) {
-        found.value = { kind: literalKind(node.initializer, 'local') ?? 'other', expression: unwrap(node.initializer) };
+        found.value = { kind: literalKind(node.initializer, 'local') ?? computedKind(node.initializer), expression: unwrap(node.initializer) };
       }
     });
     // Function declarations inside the component are recreated on every render too.
@@ -739,9 +756,18 @@ function settersIn(fn: FunctionLike): Set<string> {
 /**
  * True when the value reads nothing declared in any function around it (parameters, locals, local
  * functions, a `.map` callback's item, a helper's variables) and doesn't use `this`: it can move to
- * module level unchanged.
+ * module level unchanged. Nothing it makes with `new` or a call: at module level that runs once
+ * (`new Map()` shared by every instance, `new Date()` frozen at load).
  */
 export function canHoist(expression: ts.Node): boolean {
+  let makesValues = false;
+  const visit = (node: ts.Node): void => {
+    if (makesValues) return;
+    if (T.isNewExpression(node) || T.isCallExpression(node) || T.isTaggedTemplateExpression(node)) makesValues = true;
+    else T.forEachChild(node, visit);
+  };
+  visit(expression);
+  if (makesValues) return false;
   const scoped = new Set<string>();
   for (let current: ts.Node | undefined = expression.parent; current; current = current.parent) {
     if (isFunctionLike(current)) for (const n of scopeNames(current)) scoped.add(n);

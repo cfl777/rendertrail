@@ -1,0 +1,24 @@
+{
+  "pattern": "React.lazy + Suspense around a memo chart that gets a new array each render",
+  "entry": "Dashboard.tsx",
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 300
+    },
+    {
+      "action": "type",
+      "target": "input[aria-label=\"Label\"]",
+      "text": "q3",
+      "delayMs": 100
+    }
+  ],
+  "expect": {
+    "outcome": "finding",
+    "rule": "unstable-prop",
+    "component": "Chart",
+    "prop": "series",
+    "at": "Dashboard.tsx:9",
+    "note": "Rule 1: Chart (memo, loaded lazily) re-renders 300 points on every letter; series is a new array from RAW.map at Dashboard.tsx:9."
+  }
+}

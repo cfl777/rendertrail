@@ -230,6 +230,27 @@ describe('findJsxProp', () => {
     expect(findJsxProp(files, 'Row', 'onD')[0]?.fromProp).toEqual({ component: 'E', prop: 'onPick' });
   });
 
+  it('treats a local value made by a plain call or new as created there, but not a hook result or an alias', () => {
+    const files = parse({
+      'F.tsx': [
+        'export function F({ todos, tab, cfg }: Props) {',
+        '  const visible = filterTodos(todos, tab);',
+        '  const sorted = todos.filter(Boolean);',
+        '  const when = new Date(0);',
+        '  const data = useQuery(key);',
+        '  const alias = cfg.options;',
+        '  return <Row a={visible} b={sorted} c={when} d={data} e={alias} />;',
+        '}',
+      ].join('\n'),
+    });
+    const kind = (prop: string) => findJsxProp(files, 'Row', prop)[0]?.valueKind;
+    expect(kind('a')).toBe('local-value');
+    expect(kind('b')).toBe('local-value');
+    expect(kind('c')).toBe('local-value');
+    expect(kind('d')).toBe('other');
+    expect(kind('e')).toBe('other');
+  });
+
   it('keeps only files the entry imports', () => {
     const files = reachableFrom(parseFiles(laggyFiles()), 'SearchPage.fixed.tsx');
     expect(files.map((f) => f.path).sort()).toEqual([
@@ -277,6 +298,25 @@ describe('canHoist, inComponentBody, dependenciesOf and setterCallsIn (scope)', 
     expect(canHoist(value('box'))).toBe(false); // state read inside a named render helper
     expect(canHoist(value('sized'))).toBe(false); // a prop
     expect(canHoist(value('f'))).toBe(false); // a local function
+  });
+
+  it("doesn't hoist a value made by new or a call (shared Map, time frozen at load)", () => {
+    const made = parse({
+      'M.tsx': [
+        'export function M() {',
+        '  const cache = new Map();',
+        '  const now = new Date();',
+        "  const ids = ['a', 'b'].map((x) => x);",
+        '  return <Row a={cache} b={now} c={ids} d={{ at: Date.now() }} e={{ fixed: 1 }} />;',
+        '}',
+      ].join('\n'),
+    });
+    const v = (prop: string) => findJsxProp(made, 'Row', prop)[0]!.valueExpression!;
+    expect(canHoist(v('a'))).toBe(false);
+    expect(canHoist(v('b'))).toBe(false);
+    expect(canHoist(v('c'))).toBe(false);
+    expect(canHoist(v('d'))).toBe(false);
+    expect(canHoist(v('e'))).toBe(true);
   });
 
   it('offers hook code only in a component or custom hook body', () => {

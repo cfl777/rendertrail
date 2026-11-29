@@ -24,7 +24,7 @@ vi.mock('../recorder/index.js', async (importOriginal) => {
       events.push('record');
       await new Promise((resolve) => setTimeout(resolve, 20));
       const { summary, traces } = savedTrace('SearchPage');
-      const run = { contextMs: 1, loadMountMs: 1, stepsMs: 1, scriptedMs: 0, collectMs: 1, closeMs: 1, totalMs: 5 };
+      const run = { contextMs: 1, loadMountMs: 1, stepsMs: 1, settleMs: 0, settleCapped: false, scriptedMs: 0, collectMs: 1, closeMs: 1, totalMs: 5 };
       const timing = { queueMs, bundleMs: 1, instrumentationMs: 0, launchMs: 0, browserReused: true, runs: [run, run, run], summarizeMs: 1 };
       return { ok: true, summary, traces, timing };
     },
@@ -81,7 +81,9 @@ describe('inspectRender', () => {
     if ('error' in output) throw new Error(output.error.message);
     expect(JSON.stringify(output)).not.toMatch(/analyzeMs|queueMs|browserReused/);
     const timing = result._meta?.[BRAND.timingMetaKey] as CallTiming | undefined;
-    expect(timing).toMatchObject({ queueMs: 0, bundleMs: 1, launchMs: 0, browserReused: true, summarizeMs: 1 });
+    expect(timing).toMatchObject({ bundleMs: 1, launchMs: 0, browserReused: true, summarizeMs: 1 });
+    // Measured for real: about 0, but a busy machine can add a little.
+    expect(timing!.queueMs).toBeLessThan(50);
     expect(timing?.runs).toHaveLength(3);
     for (const key of ['analyzeMs', 'storeMs', 'totalMs'] as const) expect(timing?.[key]).toBeGreaterThanOrEqual(0);
     expect(timing!.totalMs).toBeGreaterThanOrEqual(timing!.analyzeMs + timing!.storeMs);

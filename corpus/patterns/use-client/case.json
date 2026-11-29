@@ -1,0 +1,19 @@
+{
+  "pattern": "\"use client\" banner, next/link and next/image (stubbed), setState in an effect",
+  "entry": "ProductFilter.tsx",
+  "steps": [
+    {
+      "action": "type",
+      "target": "input[aria-label=\"Filter products\"]",
+      "text": "blue",
+      "delayMs": 100
+    }
+  ],
+  "expect": {
+    "outcome": "finding",
+    "rule": "state-in-effect",
+    "component": "ProductFilter",
+    "at": "ProductFilter.tsx:13",
+    "note": "Rule 2 at ProductFilter.tsx:13 on every letter. \"use client\" must not break bundling or line numbers; next/link renders its children; next/image renders nothing (stand-in)."
+  }
+}

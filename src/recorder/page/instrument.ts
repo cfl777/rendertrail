@@ -68,11 +68,18 @@ window.__RT__ = Object.assign(RT, {
 
 // Count user input so each commit can be tagged as caused by input or not.
 // Capture phase on window runs before React's own listeners on the root.
+// Counted: the events that come before the handlers React updates in. keydown and pointerdown start
+// a key press or click; click and beforeinput come before onClick and onChange, so a handler on
+// keydown/mousedown plus one on change/click gives two input updates, never an update that looks
+// like a follow-up. beforeinput also covers text typed without a keydown: Playwright types
+// characters outside the US keyboard (é, 日) with insertText, which fires only beforeinput and input.
+// Not counted: `input` itself. A checkbox fires it after React's click update and after the update
+// the effect starts, which made that follow-up look like new input. (A checkbox fires no beforeinput.)
 let inputSeq = 0;
 const countInput = (): void => {
   inputSeq += 1;
 };
-for (const type of ['input', 'keydown', 'click', 'pointerdown']) window.addEventListener(type, countInput, true);
+for (const type of ['keydown', 'pointerdown', 'click', 'beforeinput']) window.addEventListener(type, countInput, true);
 
 let lastInputSeq = 0;
 let lastDoneAt = -Infinity;
