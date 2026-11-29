@@ -181,7 +181,7 @@ These settings were verified on 2026-10-31 with React 19.3.1 and 18.3.1, bippy 0
 
 **Ranking and thresholds.** Keep these as constants in one file and tune them on real traces.
 - Rule 1 counts if it wastes at least 1 ms per step. Rank it by wasted ms per step.
-- Rule 2 counts if it happens on at least half of the steps in which that component re-rendered, and on at least 2 of them. (Updated 2026-11-29, owner-approved after the real-code check: before, it was half of all steps, so letters typed into a child that doesn't re-render the component hid the finding; see docs/real-code-check.md.)
+- Rule 2 counts if it happens on at least half of the steps in which that component re-rendered, and on at least 2 of them; an interaction of a single step needs only that step. (Updated 2026-11-29, owner-approved after the real-code check: before, it was half of all steps, so letters typed into a child that doesn't re-render the component hid the finding; see docs/real-code-check.md.)
 - The card's headline is the top finding; the card shows at most 3 findings.
 - Frame budget: 16.7 ms (one frame at 60 Hz).
 

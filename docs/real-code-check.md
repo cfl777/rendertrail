@@ -170,7 +170,6 @@ now include `settleMs` and `settleCapped`.
 | What | Why | Recommendation |
 |---|---|---|
 | 8 of the 19 real cases can't be recorded as sent: 3 on a package stand-in, 4 on a missing export (they use packages too), 1 on a missing provider | Only react and react-dom are bundled; Claude sends file contents, not node_modules | Documented as a limit, and the tool description now says so (decision (a) below), so Claude replaces packages before calling. Real fix is whole-app recording (HANDOFF "Not yet") |
-| Rule 2 can't show for an interaction of one click | Since decision (b), rule 2 needs at least 2 affected steps | Documented in README "Limits": click twice or more |
 | A broken memo under 1 ms per step gets a bare "No main problem" | By design (threshold) | **Wait for beta feedback**; a one-line "memo is broken here but costs only 0.4 ms" would help juniors |
 | Libraries whose behaviour is replaced (react-hook-form, react-query) record without their re-renders | Stand-ins do nothing | Said in the answer now; nothing more to do without real packages |
 
@@ -210,7 +209,8 @@ The owner approved all three after the review ("Yes, apply all three").
   replaces the older "(replace data fetching with static data)". The corpus sends the files as they
   are, so it measures the recorder, not this sentence; the sentence acts on what Claude sends.
 - **(b) Rule 2 threshold.** Rule 2 now counts on at least half of the steps in which that component
-  re-rendered, and on at least 2 of them (`src/analyzer/constants.ts`, HANDOFF §7). Findings carry
+  re-rendered, and on at least 2 of them, or 1 for an interaction of a single step (owner decision
+  the same day, so a one-click case is still reported) (`src/analyzer/constants.ts`, HANDOFF §7). Findings carry
   `stepsConsidered`, and the text names the denominator in plain words: "an extra update every time
   TodoList re-rendered (2 of 6 steps)" or "on 2 of the 3 clicks that re-rendered App". Every golden
   fixture's findings are unchanged (the analyzer's saved-trace tests and the golden runs check them,

@@ -10,6 +10,7 @@ export const ANALYZER = {
    * Rule 2 counts when it happens on at least this share of the steps in which the component
    * re-rendered (not of all steps: letters typed into a child that doesn't re-render it don't
    * count), and on at least stateInEffectMinSteps of them, so one stray update isn't a finding.
+   * An interaction of a single step (one click) needs only that step.
    * Owner-approved 2026-11-29 after the real-code check (docs/real-code-check.md).
    */
   stateInEffectMinStepShare: 0.5,

@@ -174,7 +174,7 @@ What to expect with real code (from [docs/real-code-check.md](docs/real-code-che
   that renders the provider, sent as the entry.
 - A finding needs a cost: a broken `memo` is reported from 1 ms wasted per step, and state set in
   an effect when it happens on at least half of the steps that re-render the component, and on at
-  least 2 of them. So an interaction of a single click never shows it: click twice or more.
+  least 2 of them (an interaction of a single click needs only that click).
 
 ## Command line
 

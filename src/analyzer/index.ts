@@ -66,13 +66,15 @@ export function timingFrom(summary: TraceSummary, allTraces: readonly RecordedTr
 
 /**
  * Rule 1 counts at ≥ 1 ms wasted per step (mean over all steps). Rule 2 counts on at least half of
- * the steps in which the component re-rendered, and on at least 2 of them.
+ * the steps in which the component re-rendered, and on at least 2 of them; an interaction of one
+ * step needs one.
  */
 export function passesThreshold(c: Candidate): boolean {
   if (c.steps === 0) return false;
   if (c.rule === 'unstable-prop') return c.msPerStep >= ANALYZER.unstablePropMinMsPerStep;
   const considered = c.stepsConsidered ?? c.steps;
-  return c.stepsAffected >= ANALYZER.stateInEffectMinSteps && c.stepsAffected >= considered * ANALYZER.stateInEffectMinStepShare;
+  const minSteps = c.steps === 1 ? 1 : ANALYZER.stateInEffectMinSteps;
+  return c.stepsAffected >= minSteps && c.stepsAffected >= considered * ANALYZER.stateInEffectMinStepShare;
 }
 
 export function rank(candidates: readonly Candidate[]): Finding[] {

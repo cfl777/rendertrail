@@ -434,6 +434,32 @@ describe('rule 2', () => {
     expect(a.findings).toEqual([]);
   });
 
+  it('reports a single click whose effect sets state: an interaction of one step needs one hit', async () => {
+    const files = [
+      file([
+        "import { useEffect, useState } from 'react';",
+        'export function App() {',
+        '  const [n, setN] = useState(0);',
+        '  const [m, setM] = useState(0);',
+        '  useEffect(() => { setM(n * 2); }, [n]);',
+        '  return <button onClick={() => setN(n + 1)}>{m}</button>;',
+        '}',
+      ]),
+    ];
+    const trace: RecordedTrace = {
+      commits: [
+        commit(0, 0, [r('App', null, { phase: 'mount' })]),
+        commit(1, 2, [r('App', null, { totalMs: 1, ...origin() })]),
+        commit(2, 2, [r('App', null, { totalMs: 0.5, changedState: [{ hook: 1, from: '0', to: '2' }] })], 0.5),
+      ],
+      errors: [],
+      truncated: false,
+    };
+    const { a, text } = await run(trace, clicks(1), files);
+    expect(a.findings.map((f) => [f.id, f.stepsAffected, f.steps])).toEqual([['state-in-effect:App:setM', 1, 1]]);
+    expect(text).toContain('App sets state inside useEffect');
+  });
+
   it('counts only on at least half of the steps (all of them re-render App here)', async () => {
     const files = [
       file([

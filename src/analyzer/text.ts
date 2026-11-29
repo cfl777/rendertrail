@@ -78,7 +78,7 @@ export function formatAnalysis(input: TextInput): string {
     if (shown.length === 0) {
       lines.push(
         `No main problem found: no memo component re-rendered with only unchanged props for ${ANALYZER.unstablePropMinMsPerStep} ms or more per ${k.unit}, ` +
-          `and no component set state inside an effect on at least half of the ${k.unit}s that re-rendered it (and at least 2).`,
+          `and no component set state inside an effect on at least half of the ${k.unit}s that re-rendered it (and at least 2 when there was more than one).`,
         `Raw cost per ${k.unit} (median of ${plural(k.steps, k.unit)}): ${msText(k.msPerStep)}, ${rounded(k.rendersPerStep)} component renders.`,
       );
     }
