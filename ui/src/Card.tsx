@@ -83,7 +83,10 @@ function CouldNotRecord({ output, host }: { output: ErrorOutput; host: HostActio
       {e.stubs.length > 0 && (
         <section className="stubs" aria-label="Imports that were stubbed">
           <h2>Imports that weren't sent</h2>
-          <p className="muted">They were replaced with stand-ins. If they matter, send these files too.</p>
+          <p className="muted">
+            They were replaced with stand-ins. Packages other than React can&apos;t be loaded here: replace what the component needs from
+            them with static data. Missing files: send them too.
+          </p>
           <ul className="file-chips">
             {e.stubs.map((s) => (
               <li key={s}>

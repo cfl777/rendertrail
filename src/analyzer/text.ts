@@ -3,7 +3,7 @@
  * nothing else: cost per step against the frame budget, numbered findings with the line and the
  * fix, the comparison, the run id, and a short note on the raw recording.
  */
-import { describeSteps } from '../recorder/format.js';
+import { describeSteps, FILES_TEXT, groupStubs, PACKAGES_TEXT } from '../recorder/format.js';
 import type { Comparison, Finding, InteractionStep, KeystrokeView, TraceSummary } from '../shared/types.js';
 import { ANALYZER } from './constants.js';
 import { msText } from './words.js';
@@ -46,6 +46,17 @@ function comparisonLines(c: Comparison, k: KeystrokeView): string[] {
   if (!c.sameInteraction) lines.push('Note: the interaction (entry, props or steps) differs from the baseline run, so the numbers may not be comparable.');
   if (c.changedFiles.length) lines.push(`Files changed since the baseline: ${c.changedFiles.join(', ')}.`);
   return lines;
+}
+
+/** The stubs, split into npm packages (their behaviour isn't recorded) and files that weren't sent. */
+export function stubText(stubs: readonly string[]): string[] {
+  if (stubs.length === 0) return ['Stubbed imports: none.'];
+  const { packages, files, notes } = groupStubs(stubs);
+  return [
+    ...(packages.length ? [`Stubbed imports, ${PACKAGES_TEXT}: ${packages.join('; ')}.`] : []),
+    ...(files.length ? [`Stubbed imports, ${FILES_TEXT}: ${files.join('; ')}.`] : []),
+    ...notes.map((note) => `Note: ${note}.`),
+  ];
 }
 
 export function formatAnalysis(input: TextInput): string {
@@ -93,9 +104,7 @@ export function formatAnalysis(input: TextInput): string {
       : `UNSTABLE: render counts differed between runs; the findings come from run 1. ${summary.instability.slice(0, 3).join(' ')}`,
     `${summary.commitCount} updates: 1 mount, ${plural(k.steps, 'step')} after input (${inSteps} updates), ${summary.commitCount - 1 - inSteps} later (timers or other non-input updates).`,
     `Renders after mount: ${renders.join(', ') || 'none'}.`,
-    summary.stubs.length
-      ? `Stubbed imports (not in the files; replaced with stand-ins, send these files if they matter): ${summary.stubs.join('; ')}.`
-      : 'Stubbed imports: none.',
+    ...stubText(summary.stubs),
   );
   if (summary.truncated) lines.push(`Recording stopped after ${summary.commitCount} updates; later ones were not recorded.`);
   if (summary.pageErrors.length) lines.push(`Errors in the page: ${summary.pageErrors.slice(0, 5).join(' | ')}`);
