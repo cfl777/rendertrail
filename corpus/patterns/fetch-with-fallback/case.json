@@ -13,7 +13,7 @@
     "outcome": "none",
     "textMentions": [
       "No network: the recorded page has no network access",
-      "GET https://api.example.com/forecast?city=berlin"
+      "GET https://api.example.com/forecast?…"
     ],
     "note": "No main problem (typing updates Weather only). The result must say the request was blocked because the page has no network, and that the data never arrives."
   }

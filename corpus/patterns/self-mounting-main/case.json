@@ -16,7 +16,7 @@
     "component": "App",
     "at": "main.tsx:9",
     "textMentions": [
-      "its createRoot does nothing here"
+      "its createRoot call while the files load does nothing"
     ],
     "note": "Rule 2 at main.tsx:9 on every letter, counted once: the file's own createRoot must not mount a second copy (renders would double), and the result says the call was skipped."
   }

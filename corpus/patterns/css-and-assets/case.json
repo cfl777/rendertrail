@@ -16,8 +16,9 @@
     "prop": "onSelect",
     "at": "Gallery.tsx:32",
     "notTextMentions": [
-      "send these files"
+      "send these files",
+      "No network"
     ],
-    "note": "Rule 1: 200 × Card (memo) re-render because onSelect is an inline arrow (Gallery.tsx:32). The CSS module (styles.card) and images must not crash the render, and images should not be reported as files to send."
+    "note": "Rule 1: 200 × Card (memo) re-render because onSelect is an inline arrow (Gallery.tsx:32). The CSS module (styles.card) and images must not crash the render, and images should not be reported as files to send. The blocked placeholder image requests must not show up as a \"No network\" note."
   }
 }
