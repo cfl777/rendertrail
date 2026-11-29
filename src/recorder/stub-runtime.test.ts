@@ -71,11 +71,43 @@ describe('stand-ins in the bundle', () => {
     expect(html).toBe('<img class="card" src="logo.svg">');
   });
 
-  it('still bundles a named import from a CSS module', async () => {
+  it('gives a named import from a CSS module its class name', async () => {
     const html = await mount(
-      { 'Card.tsx': `import { card } from './Card.module.css';\nexport default function Card() { return <i className={card ?? 'none'} />; }` },
+      { 'Card.tsx': `import { card } from './Card.module.css';\nexport default function Card() { return <i className={card} />; }` },
       'Card.tsx',
     );
-    expect(html).toMatch(/^<i class="(card|none)"><\/i>$/);
+    expect(html).toBe('<i class="card"></i>');
+  });
+
+  it('gives an SVG imported as a component (SVGR) a stand-in, beside its file name', async () => {
+    const html = await mount(
+      {
+        'App.tsx': [
+          `import logo, { ReactComponent as Logo } from './logo.svg';`,
+          `export default function App() { return <p><Logo />{logo}</p>; }`,
+        ].join('\n'),
+      },
+      'App.tsx',
+    );
+    expect(html).toBe('<p>logo.svg</p>');
+  });
+
+  it('lets a component mount its own root after the entry mounted (a popup), with the real createRoot', async () => {
+    const html = await mount(
+      {
+        'App.tsx': [
+          `import { useEffect, useRef } from 'react';`,
+          `import { createRoot } from 'react-dom/client';`,
+          `function Popup() { return <b>popup</b>; }`,
+          `export default function App() {`,
+          `  const ref = useRef<HTMLDivElement>(null);`,
+          `  useEffect(() => { createRoot(ref.current!).render(<Popup />); }, []);`,
+          `  return <div ref={ref} />;`,
+          `}`,
+        ].join('\n'),
+      },
+      'App.tsx',
+    );
+    expect(html).toBe('<div><b>popup</b></div>');
   });
 });

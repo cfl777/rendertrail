@@ -161,8 +161,56 @@ describe('bundleApp', () => {
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.stubs).toEqual(["react-dom/client (imported by main.tsx): its createRoot does nothing here; the entry's export is mounted instead"]);
+    expect(result.stubs).toEqual(["react-dom/client (imported by main.tsx): its createRoot call while the files load does nothing; the entry's export is mounted instead"]);
     expect(result.code).toContain('unmount() {');
+  });
+
+  it('has no note when a component only creates a root of its own (indented, inside a function)', async () => {
+    const result = await bundleApp({
+      files: [
+        {
+          path: 'App.tsx',
+          content: [
+            `import { createRoot } from 'react-dom/client';`,
+            `export default function App() {`,
+            `  const open = () => createRoot(document.body.appendChild(document.createElement('div'))).render(<b />);`,
+            `  return <button onClick={open} />;`,
+            `}`,
+          ].join('\n'),
+        },
+      ],
+      entry: 'App.tsx',
+      exportName: 'default',
+    });
+    expect(result.ok && result.stubs).toEqual([]);
+  });
+
+  it('resolves a bare import of a sent file (tsconfig baseUrl), with or without src/', async () => {
+    const result = await bundleApp({
+      files: [
+        { path: 'src/App.tsx', content: `import { Button } from 'components/Button';\nimport { two } from 'lib/math';\nexport default function App() { return <Button n={two} />; }` },
+        { path: 'src/components/Button.tsx', content: `export function Button(p: { n: number }) { return <i>{p.n}</i>; }` },
+        { path: 'lib/math.ts', content: `export const two = 2;` },
+      ],
+      entry: 'src/App.tsx',
+      exportName: 'default',
+    });
+    expect(result.ok && result.stubs).toEqual([]);
+  });
+
+  it("names files, not the recorder's internal namespaces, in esbuild errors", async () => {
+    const result = await bundleApp({
+      files: [
+        { path: 'App.jsx', content: `import { nope } from './B';\nexport default function App() { return <i>{nope}</i>; }` },
+        { path: 'B.jsx', content: `export const yes = 1;` },
+      ],
+      entry: 'App.jsx',
+      exportName: 'default',
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.details.join('\n')).toContain('No matching export in "B.jsx" for import "nope"');
+    expect(result.details.join('\n')).not.toMatch(/rt-(file|stub|empty|css-module|asset|react-dom-client):/);
   });
 
   it('imports images as a placeholder name and CSS modules as class names, without listing them as stubs', async () => {

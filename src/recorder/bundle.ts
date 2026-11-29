@@ -143,18 +143,42 @@ function reactResolveDir(spec: string): string {
   return path.dirname(path.dirname(pkgDir)); // the folder that holds node_modules/<pkg>
 }
 
-// What user code gets for react-dom/client: `createRoot(…).render(…)` at the bottom of a main.tsx would
-// mount a second copy of the app on top of the one the recorder mounts, so it does nothing here.
+// What user code gets for react-dom/client. While the files load (before the recorder mounts the
+// entry), `createRoot(…).render(…)` at the bottom of a main.tsx would mount a second copy of the app,
+// so it does nothing then. After that (a popup a component mounts into its own element) it's the
+// real createRoot.
 const CLIENT_SHIM = `
-const root = { render() {}, unmount() {} };
-export function createRoot() { return root; }
-export function hydrateRoot() { return root; }
+import { createRoot as realCreateRoot, hydrateRoot as realHydrateRoot } from 'react-dom/profiling';
+const inert = { render() {}, unmount() {} };
+const loading = () => globalThis.__RT_ENTRY_STARTED__ !== true;
+export function createRoot(container, options) { return loading() ? inert : realCreateRoot(container, options); }
+export function hydrateRoot(container, children, options) { return loading() ? inert : realHydrateRoot(container, children, options); }
 export default { createRoot, hydrateRoot };
 `;
 
-// A CSS module maps every class name to itself, so `styles.card` stays a usable class name. CommonJS,
-// so a named import (`import { card } from …`) still bundles, as it did when CSS modules were empty.
-const CSS_MODULE = `module.exports = new Proxy({}, { get: (_, key) => (typeof key === 'string' && key !== '__esModule' ? key : undefined) });`;
+/** A CSS module: every class name maps to itself, as `styles.card` and as a named import. */
+function cssModule(names: string[]): string {
+  return [
+    `const classes = new Proxy({}, { get: (_, key) => (typeof key === 'string' ? key : undefined) });`,
+    'export default classes;',
+    ...names.map((name) => `export const ${name} = ${JSON.stringify(name)};`),
+  ].join('\n');
+}
+
+/**
+ * An image, font or media file: its name as the URL. Named imports (SVGR's `ReactComponent`) get
+ * stand-ins that render nothing.
+ */
+function assetModule(spec: string, names: string[]): string {
+  const url = JSON.stringify(path.posix.basename(spec.replace(/\?.*$/, '')));
+  if (names.length === 0) return `export default ${url};`;
+  return [
+    STUB_RUNTIME,
+    `const stub = makeStub(${JSON.stringify(`Stub(${spec})`)}, false);`,
+    `export default ${url};`,
+    ...names.map((name) => `export const ${name} = stub[${JSON.stringify(name)}];`),
+  ].join('\n');
+}
 
 function entrySource(req: BundleRequest, entryPath: string): string {
   const importRoot = req.exportName === 'default' ? 'Root' : `{ ${req.exportName} as Root }`;
@@ -163,7 +187,11 @@ function entrySource(req: BundleRequest, entryPath: string): string {
     `import ${importRoot} from ${JSON.stringify(`./${entryPath}`)};`,
     `const props = ${JSON.stringify(req.props ?? {})};`,
     // No StrictMode: its double renders would distort the counts.
+    // From here on, a createRoot call in the files is a real one (CLIENT_SHIM).
+    `globalThis.__RT_ENTRY_STARTED__ = true;`,
     `createRoot(document.getElementById('root')).render(<Root {...props} />);`,
+    // The entry ran: an error now doesn't mean nothing will render (run.ts fails fast only before this).
+    `if (window.__RT__) window.__RT__.entryRan = true;`,
   ].join('\n');
 }
 
@@ -194,6 +222,9 @@ function virtualFiles(req: BundleRequest, entryPath: string, stubs: Map<string, 
         }
         const aliased = findAliased(files, args.path);
         if (aliased) return { path: aliased, namespace: FILE_NS };
+        // A bare import of a sent file (tsconfig baseUrl: `components/Button`, with or without src/).
+        const based = args.path.startsWith('.') || args.path.startsWith('/') ? undefined : (findFile(files, args.path) ?? findFile(files, `src/${args.path}`));
+        if (based) return { path: based, namespace: FILE_NS };
         stubs.set(args.path, [...(stubs.get(args.path) ?? []), args.importer]);
         return { path: args.path, namespace: STUB_NS };
       });
@@ -207,21 +238,27 @@ function virtualFiles(req: BundleRequest, entryPath: string, stubs: Map<string, 
         loader: 'js',
       }));
       pluginBuild.onLoad({ filter: /.*/, namespace: EMPTY_NS }, () => ({ contents: '', loader: 'js' }));
-      pluginBuild.onLoad({ filter: /.*/, namespace: CSS_MODULE_NS }, () => ({ contents: CSS_MODULE, loader: 'js' }));
-      pluginBuild.onLoad({ filter: /.*/, namespace: ASSET_NS }, (args) => ({
-        contents: `export default ${JSON.stringify(path.posix.basename(args.path.replace(/\?.*$/, '')))};`,
+      pluginBuild.onLoad({ filter: /.*/, namespace: CSS_MODULE_NS }, (args) => ({
+        contents: cssModule(namedImportsOf(args.path, files.values())),
         loader: 'js',
       }));
-      pluginBuild.onLoad({ filter: /.*/, namespace: CLIENT_NS }, () => ({ contents: CLIENT_SHIM, loader: 'js' }));
+      pluginBuild.onLoad({ filter: /.*/, namespace: ASSET_NS }, (args) => ({
+        contents: assetModule(args.path, namedImportsOf(args.path, files.values())),
+        loader: 'js',
+      }));
+      pluginBuild.onLoad({ filter: /.*/, namespace: CLIENT_NS }, () => ({ contents: CLIENT_SHIM, loader: 'js', resolveDir: reactResolveDir('react-dom') }));
     },
   };
 }
 
+/** The recorder's own namespaces, as esbuild prefixes them to paths (`rt-asset:./logo.svg`). */
+const INTERNAL_NS = new RegExp(`\\b(${[FILE_NS, STUB_NS, EMPTY_NS, CSS_MODULE_NS, ASSET_NS, CLIENT_NS].join('|')}):`, 'g');
+
 function formatMessage(message: Message): string {
   const loc = message.location;
   if (!loc) return message.text;
-  const file = loc.file.replace(new RegExp(`^(${FILE_NS}|${STUB_NS}):`), '');
-  return `${file}:${loc.line}:${loc.column + 1}: ${message.text}${loc.lineText ? `\n    ${loc.lineText.trim()}` : ''}`;
+  const file = loc.file.replace(INTERNAL_NS, '');
+  return `${file}:${loc.line}:${loc.column + 1}: ${message.text.replace(INTERNAL_NS, '')}${loc.lineText ? `\n    ${loc.lineText.trim()}` : ''}`;
 }
 
 function isBuildFailure(err: unknown): err is BuildFailure {
@@ -236,6 +273,8 @@ function stubList(stubs: ReadonlyMap<string, string[]>): string[] {
 }
 
 const SELF_MOUNT = /\b(createRoot|hydrateRoot)\s*\(/;
+/** A createRoot call at the top level of a file (an unindented line): it runs while the files load. */
+const TOP_LEVEL_MOUNT = /^[^\s/*].*\b(createRoot|hydrateRoot)\s*\(/m;
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -305,7 +344,10 @@ export async function bundleApp(req: BundleRequest): Promise<BundleResult> {
     const code = result.outputFiles?.[0]?.text;
     if (code === undefined) throw new Error('esbuild produced no output');
     // Not a stand-in for a missing file, but the result must say it happened: listed with the stubs (no schema change).
-    const notes = [...selfMounts].sort().map((file) => `react-dom/client (imported by ${file}): its createRoot does nothing here; the entry's export is mounted instead`);
+    const notes = [...selfMounts]
+      .filter((file) => TOP_LEVEL_MOUNT.test(files.get(file) ?? ''))
+      .sort()
+      .map((file) => `react-dom/client (imported by ${file}): its createRoot call while the files load does nothing; the entry's export is mounted instead`);
     return { ok: true, code, stubs: [...stubList(stubs), ...notes] };
   } catch (err) {
     const details = isBuildFailure(err)
