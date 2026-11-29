@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "rendertrail",
   "display_name": "Rendertrail",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Records how a React component renders in headless Chrome and explains the main performance problem in a card, with the line to change.",
   "long_description": "Claude passes in a few component files and a short interaction, such as typing into a search box. Rendertrail runs them in headless Chrome on your computer, records every React render with real timings, and shows the main problem in a card: what is wrong, what it costs, which components re-rendered for nothing, and the exact line to change. After Claude applies a fix, the same interaction runs again and the card shows before and after. Everything runs locally: the recorded page has no network access, and runs are stored in ~/.rendertrail/runs. Needs Google Chrome (or Playwright's Chromium).",
   "author": {

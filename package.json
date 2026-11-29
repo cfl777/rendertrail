@@ -1,6 +1,6 @@
 {
   "name": "rendertrail",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MCP App that records how React components render in headless Chrome and explains the main performance problem in a card inside Claude",
   "keywords": [
     "react",
