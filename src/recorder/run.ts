@@ -167,16 +167,32 @@ async function playStep(page: Page, step: Step): Promise<void> {
  * Waits until no new update has come for LIMITS.settleQuietMs, at most LIMITS.settleMaxMs: an
  * effect's update after the last step lands after the step itself has finished.
  */
-async function settle(page: Page): Promise<void> {
+async function settle(page: Page, timing: RunTiming): Promise<void> {
+  const start = performance.now();
   const count = async (): Promise<number> => Number(await page.evaluate('window.__RT__.commits.length'));
-  const end = performance.now() + LIMITS.settleMaxMs;
+  const end = start + LIMITS.settleMaxMs;
   let last = await count();
+  timing.settleCapped = true;
   while (performance.now() < end) {
     await page.waitForTimeout(LIMITS.settleQuietMs);
     const now = await count();
-    if (now === last) return;
+    if (now === last) {
+      timing.settleCapped = false;
+      break;
+    }
     last = now;
   }
+  timing.settleMs = since(start);
+}
+
+/** Blocked, but not named in the "No network" note. */
+const QUIET_RESOURCES = new Set(['image', 'font', 'media', 'stylesheet']);
+
+/** A blocked URL as the result shows it: the page's own origin as `/`, and no query string (it may hold a key). */
+export function shownUrl(url: string): string {
+  const local = url.startsWith(`${ORIGIN}/`) ? url.slice(ORIGIN.length) : url;
+  const query = local.search(/[?#]/);
+  return query < 0 ? local : `${local.slice(0, query)}?…`;
 }
 
 /** The page has no network: what it tried to load, in one line for the result. */
@@ -209,8 +225,14 @@ async function recordInPage(
   const firstRender = page
     .waitForFunction('window.__RT__ && window.__RT__.commits.length > 0', null, { timeout: LIMITS.actionTimeoutMs })
     .then(() => 'mounted' as const, () => 'timeout' as const);
-  const outcome = await Promise.race([firstRender, errored]);
+  let outcome = await Promise.race([firstRender, errored]);
   if (onError) page.off('pageerror', onError);
+  if (outcome === 'error') {
+    // The entry got to its createRoot (bundle.ts sets entryRan): the error came from code that runs
+    // later, such as an unhandled rejection, and the first render may just be slow. Wait for it.
+    const entryRan = await page.evaluate('Boolean(window.__RT__ && window.__RT__.entryRan)').catch(() => false);
+    if (entryRan === true) outcome = await firstRender;
+  }
   const commits = outcome === 'mounted' ? 1 : Number(await page.evaluate('window.__RT__ ? window.__RT__.commits.length : 0').catch(() => 0));
   if (commits === 0) {
     throw outcome === 'error'
@@ -236,7 +258,7 @@ async function recordInPage(
       throw new RecorderError('step', `${describeStep(step, index)} failed: ${reason}.`, pageErrors);
     }
   }
-  await settle(page);
+  await settle(page, timing);
   timing.stepsMs = since(start);
   timing.scriptedMs = steps.reduce((sum, step) => sum + scriptedDelayMs(step), 0);
 
@@ -264,14 +286,14 @@ export async function runOnce(
   signal?: AbortSignal,
 ): Promise<RunOutput> {
   const runStart = performance.now();
-  const timing: RunTiming = { contextMs: 0, loadMountMs: 0, stepsMs: 0, scriptedMs: 0, collectMs: 0, closeMs: 0, totalMs: 0 };
+  const timing: RunTiming = { contextMs: 0, loadMountMs: 0, stepsMs: 0, settleMs: 0, settleCapped: false, scriptedMs: 0, collectMs: 0, closeMs: 0, totalMs: 0 };
   const pageErrors: string[] = [];
   const keep = (text: string): void => {
     if (pageErrors.length < MAX_PAGE_ERRORS) pageErrors.push(text);
   };
   const blocked = new Set<string>();
-  const block = (what: string): void => {
-    blocked.add(what.replace(`${ORIGIN}/`, '/'));
+  const block = (kind: string, url: string): void => {
+    blocked.add(`${kind} ${shownUrl(url)}`);
   };
   // Context-wide, so popups (window.open) get the same rules; service workers can't bypass routes.
   const contextReady = browser.newContext({ serviceWorkers: 'block' });
@@ -282,11 +304,13 @@ export async function runOnce(
       const url = route.request().url();
       if (url === `${ORIGIN}/`) return route.fulfill({ contentType: 'text/html', body: HTML });
       if (url === `${ORIGIN}/app.js`) return route.fulfill({ contentType: 'text/javascript', body: app });
-      block(`${route.request().method()} ${url}`);
+      // Images, fonts, media and stylesheets are blocked too, but they're not data the component
+      // waits for (an image import is a placeholder name), so they aren't named in the note.
+      if (!QUIET_RESOURCES.has(route.request().resourceType())) block(route.request().method(), url);
       return route.abort(); // the recorded code gets no network access
     });
     await context.routeWebSocket(/.*/, (ws) => {
-      block(`WebSocket ${ws.url()}`);
+      block('WebSocket', ws.url());
       ws.close();
     });
     const page = await context.newPage();

@@ -117,7 +117,9 @@ function sample(clientMs, timing, summary, startMs) {
     contextMs: sum('contextMs'),
     loadMountMs: sum('loadMountMs'),
     scriptedMs: sum('scriptedMs'),
-    stepsOtherMs: sum('stepsMs') - sum('scriptedMs'),
+    // settleMs: the wait after the last step (builds before the real-code check have none).
+    settleMs: runs.reduce((s, run) => s + (run.settleMs ?? 0), 0),
+    stepsOtherMs: sum('stepsMs') - sum('scriptedMs') - runs.reduce((s, run) => s + (run.settleMs ?? 0), 0),
     collectMs: sum('collectMs'),
     closeMs: sum('closeMs'),
     runsMs: sum('totalMs'),
@@ -184,6 +186,7 @@ const ROWS = [
   ['contextMs', '3 runs: new context + page'],
   ['loadMountMs', '3 runs: load + first render'],
   ['scriptedMs', '3 runs: scripted waits + typing delays'],
+  ['settleMs', '3 runs: settle after the last step'],
   ['stepsOtherMs', '3 runs: steps, the rest'],
   ['collectMs', '3 runs: collect trace'],
   ['closeMs', '3 runs: close context'],

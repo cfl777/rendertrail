@@ -131,7 +131,8 @@ describe('warm browser', () => {
     );
     expect(timing.runs).toHaveLength(3);
     for (const run of timing.runs) {
-      expect(Object.keys(run).sort()).toEqual(['closeMs', 'collectMs', 'contextMs', 'loadMountMs', 'scriptedMs', 'stepsMs', 'totalMs']);
+      expect(Object.keys(run).sort()).toEqual(['closeMs', 'collectMs', 'contextMs', 'loadMountMs', 'scriptedMs', 'settleCapped', 'settleMs', 'stepsMs', 'totalMs']);
+      expect(run.settleMs).toBeLessThanOrEqual(run.stepsMs);
       expect(run.scriptedMs).toBe(0);
       expect(run.totalMs).toBeGreaterThanOrEqual(run.contextMs + run.loadMountMs + run.stepsMs + run.collectMs - 1);
     }

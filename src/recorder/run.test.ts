@@ -16,8 +16,12 @@ interface FakeOptions {
   newContextHangs?: boolean;
   /** The page throws this before anything renders (and never renders). */
   throwsBeforeMount?: string;
-  /** URLs the page requests while loading (all blocked). */
+  /** URLs the page requests while loading (all blocked); a .png is an image request. */
   requests?: string[];
+  /** The entry ran (it reached its createRoot), and the first render comes after this long. */
+  entryRanThenMountsAfterMs?: number;
+  /** Updates keep coming after the last step (an animation). */
+  keepsUpdating?: boolean;
 }
 
 function fakeBrowser(options: FakeOptions = {}) {
@@ -29,7 +33,9 @@ function fakeBrowser(options: FakeOptions = {}) {
   const emit = (event: string, value: unknown): void => {
     for (const fn of listeners.get(event) ?? []) fn(value);
   };
-  const neverRenders = options.mountFails || options.throwsBeforeMount !== undefined;
+  const slowMount = options.entryRanThenMountsAfterMs;
+  let updates = 1;
+  const neverRenders = options.mountFails || (options.throwsBeforeMount !== undefined && slowMount === undefined);
   const page = {
     on: add,
     once: add,
@@ -37,18 +43,22 @@ function fakeBrowser(options: FakeOptions = {}) {
     addInitScript: async () => {},
     goto: async () => {
       for (const url of options.requests ?? []) {
-        await routeHandler?.({ request: () => ({ url: () => url, method: () => 'GET' }), abort: async () => {}, fulfill: async () => {} });
+        const request = { url: () => url, method: () => 'GET', resourceType: () => (url.endsWith('.png') ? 'image' : 'fetch') };
+        await routeHandler?.({ request: () => request, abort: async () => {}, fulfill: async () => {} });
       }
       if (options.throwsBeforeMount) emit('pageerror', new Error(options.throwsBeforeMount));
     },
     waitForFunction: async () => {
       // A mount that never comes: rejects at its timeout (never, for a page that threw first).
       if (options.mountFails) throw new Error('timeout');
+      if (slowMount !== undefined) return new Promise((resolve) => setTimeout(resolve, slowMount));
       if (options.throwsBeforeMount) return new Promise(() => {});
     },
     waitForTimeout: async () => {},
     evaluate: async (expression: string) => {
       if (expression.includes('serialize')) return JSON.stringify(TRACE);
+      if (expression.includes('entryRan')) return slowMount !== undefined;
+      if (options.keepsUpdating && expression === 'window.__RT__.commits.length') return (updates += 1);
       return expression.includes('commits.length') && neverRenders ? 0 : 1;
     },
   };
@@ -82,6 +92,7 @@ describe('runOnce', () => {
     const { browser, context } = fakeBrowser();
     const output = await runOnce(browser, '', '', []);
     expect(output.trace.commits).toHaveLength(1);
+    expect(output.timing.settleCapped).toBe(false);
     expect(context.close).toHaveBeenCalledTimes(1);
   });
 
@@ -126,11 +137,37 @@ describe('runOnce', () => {
     expect(output.pageErrors[0]).toContain('replace the request with static data');
   });
 
+  it("doesn't name blocked images, and drops query strings (they may hold a key)", async () => {
+    const { browser } = fakeBrowser({ requests: ['http://recorder.local/logo.png', 'https://api.example.com/forecast?city=berlin&apikey=SECRET'] });
+    const output = await runOnce(browser, '', '', []);
+    expect(output.pageErrors).toHaveLength(1);
+    expect(output.pageErrors[0]).toContain('these requests failed: GET https://api.example.com/forecast?…. ');
+    expect(output.pageErrors[0]).not.toContain('SECRET');
+    expect(output.pageErrors[0]).not.toContain('logo.png');
+    const images = fakeBrowser({ requests: ['http://recorder.local/logo.png'] });
+    expect((await runOnce(images.browser, '', '', [])).pageErrors).toEqual([]);
+  });
+
+  it('waits for a slow first render when the entry ran and something else threw', async () => {
+    const { browser } = fakeBrowser({ throwsBeforeMount: 'Failed to fetch (unhandled rejection)', entryRanThenMountsAfterMs: LIMITS.mountErrorGraceMs + 300 });
+    const output = await runOnce(browser, '', '', []);
+    expect(output.trace.commits).toHaveLength(1);
+    expect(output.pageErrors).toEqual(['Uncaught: Failed to fetch (unhandled rejection)']);
+  });
+
   it('puts the blocked requests in the error when the run then fails', async () => {
     const { browser } = fakeBrowser({ requests: ['http://recorder.local/api/users'], mountFails: true });
     const error = (await outcome(runOnce(browser, '', '', []))) as RecorderError;
     expect(error.kind).toBe('mount');
     expect(error.details[0]).toContain('GET /api/users');
+  });
+
+  it('stops waiting for updates after the last step at the limit, and says so in the timing', async () => {
+    const { browser } = fakeBrowser({ keepsUpdating: true });
+    const output = await runOnce(browser, '', '', []);
+    expect(output.timing.settleCapped).toBe(true);
+    expect(output.timing.settleMs).toBeGreaterThanOrEqual(LIMITS.settleMaxMs - 1);
+    expect(output.timing.settleMs).toBeLessThan(LIMITS.settleMaxMs + 1000);
   });
 
   it('counts creating the context toward the run time limit', async () => {
