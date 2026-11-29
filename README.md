@@ -14,8 +14,6 @@ plus a card that Claude Desktop shows inline in the chat. Claude Code gets the s
 
 ## Install
 
-> **Not published yet:** until the first release, run it from source (see [Development](#development)).
-
 You need **Node.js 22 or later** and **Google Chrome** (or Chromium, see [Requirements](#requirements)).
 
 ### Claude Desktop: the bundle (one click)
