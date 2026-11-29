@@ -7,7 +7,9 @@ import { analyze } from '../../src/analyzer/index.js';
 import { warmBrowser } from '../../src/recorder/browser.js';
 import { formatError } from '../../src/recorder/format.js';
 import { recordRender } from '../../src/recorder/index.js';
+import { LIMITS } from '../../src/recorder/limits.js';
 import { InspectRenderInputSchema, type Step } from '../../src/shared/types.js';
+import { laggyFiles } from '../helpers/laggy.js';
 
 afterAll(() => warmBrowser.close());
 
@@ -69,7 +71,7 @@ describe('real-code fixes', () => {
     const result = await recordRender(input({ 'main.tsx': main }, 'main.tsx', [{ action: 'click', target: '#inc' }], 'App'));
     if (!result.ok) throw new Error(JSON.stringify(result.error, null, 2));
     expect(result.summary.rendersAfterMount).toEqual({ App: 1 });
-    expect(result.summary.stubs).toEqual(["react-dom/client (imported by main.tsx): its createRoot does nothing here; the entry's export is mounted instead"]);
+    expect(result.summary.stubs).toEqual(["react-dom/client (imported by main.tsx): its createRoot call while the files load does nothing; the entry's export is mounted instead"]);
   });
 
   it('fails fast and points at the package stand-in when module code uses one (zustand)', async () => {
@@ -79,7 +81,8 @@ describe('real-code fixes', () => {
     };
     const started = performance.now();
     const result = await recordRender(input(files, 'Cart.tsx', [{ action: 'wait', ms: 10 }]));
-    expect(performance.now() - started).toBeLessThan(4_000);
+    // Not the mount timeout: a fast fail after the short grace (the warm browser is already up).
+    expect(performance.now() - started).toBeLessThan(LIMITS.actionTimeoutMs);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error.kind).toBe('mount');
@@ -104,5 +107,66 @@ describe('real-code fixes', () => {
     expect(result.error.kind).toBe('step');
     expect(result.error.details[0]).toMatch(/^No network: the recorded page has no network access, so these requests failed: GET \/api\/users\./);
     expect(result.error.details.join('\n')).not.toContain('Failed to load resource');
+  });
+
+  // Playwright types characters outside the US keyboard with insertText: beforeinput and input, no keydown.
+  for (const [text, letters] of [
+    ['héllo', 5],
+    ['日本語', 3],
+  ] as const) {
+    it(`counts every letter of ${JSON.stringify(text)} as a step (typed without a keydown)`, async () => {
+      const req = InspectRenderInputSchema.parse({
+        files: laggyFiles(),
+        entry: 'SearchPage.tsx',
+        steps: [
+          { action: 'type', target: 'input[aria-label="Search"]', text, delayMs: 100 },
+          { action: 'wait', ms: 600 },
+        ],
+      });
+      const result = await recordRender(req);
+      if (!result.ok) throw new Error(JSON.stringify(result.error, null, 2));
+      const analysis = await analyze({ summary: result.summary, traces: result.traces, files: req.files });
+      expect(analysis.keystroke.unit).toBe('letter');
+      expect(analysis.steps).toHaveLength(letters);
+      expect(analysis.findings.map((f) => f.id)).toEqual(['unstable-prop:ResultsList:filters', 'state-in-effect:SearchBox:setCharCount']);
+      expect(analysis.findings[0]!.stepsAffected).toBe(letters);
+      // Seen in Chrome 158: for a letter typed with insertText (é), the effect's update can land in the
+      // next letter's update instead of right after it, so rule 2 may count one letter fewer.
+      expect(analysis.findings[1]!.stepsAffected).toBeGreaterThanOrEqual(letters - 1);
+    });
+  }
+
+  it('gives a mousedown or keydown handler its own step, so the click or change update is no false effect update', async () => {
+    const app = [
+      `import { useEffect, useState } from 'react';`,
+      `export default function Picker() {`,
+      `  const [pressed, setPressed] = useState(0);`,
+      `  const [clicked, setClicked] = useState(0);`,
+      `  const [keys, setKeys] = useState(0);`,
+      `  const [text, setText] = useState('');`,
+      `  const [mirror, setMirror] = useState('');`,
+      // A setter called synchronously in an effect, never at run time: rule 2's source check could fall back to it.
+      `  useEffect(() => { if (text === 'never') setMirror(text); }, [text]);`,
+      `  return (`,
+      `    <>`,
+      `      <button onMouseDown={() => setPressed((p) => p + 1)} onClick={() => setClicked((c) => c + 1)}>go</button>`,
+      `      <input aria-label="Text" value={text} onKeyDown={() => setKeys((k) => k + 1)} onChange={(e) => setText(e.target.value)} />`,
+      `      <p>{pressed} {clicked} {keys} {mirror}</p>`,
+      `    </>`,
+      `  );`,
+      `}`,
+    ].join('\n');
+    const steps: Step[] = [
+      { action: 'click', target: 'button' },
+      { action: 'click', target: 'button' },
+      { action: 'type', target: 'input[aria-label="Text"]', text: 'ab', delayMs: 50 },
+    ];
+    const req = input({ 'Picker.tsx': app }, 'Picker.tsx', steps);
+    const result = await recordRender(req);
+    if (!result.ok) throw new Error(JSON.stringify(result.error, null, 2));
+    const analysis = await analyze({ summary: result.summary, traces: result.traces, files: req.files });
+    // Two updates per click (mousedown, click) and per letter (keydown, change), each its own step.
+    expect(analysis.steps.map((s) => s.commits.length)).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
+    expect(analysis.findings).toEqual([]);
   });
 });
