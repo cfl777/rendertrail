@@ -1,0 +1,19 @@
+{
+  "pattern": "Component that needs a context provider from the app (its custom hook throws without it)",
+  "entry": "SettingsPanel.tsx",
+  "steps": [
+    {
+      "action": "type",
+      "target": "input[aria-label=\"Display name\"]",
+      "text": "ana",
+      "delayMs": 100
+    }
+  ],
+  "expect": {
+    "outcome": "error",
+    "mentions": [
+      "useTheme must be used within a ThemeProvider"
+    ],
+    "note": "Can not record: useTheme throws because SettingsPanel is mounted without ThemeProvider. The error must quote the thrown message; ideally it says to mount a small wrapper that renders the provider."
+  }
+}

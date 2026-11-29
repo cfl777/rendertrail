@@ -1,0 +1,20 @@
+{
+  "pattern": "memo(forwardRef(...)) row with an inline style object",
+  "entry": "RowList.tsx",
+  "steps": [
+    {
+      "action": "type",
+      "target": "input[aria-label=\"Filter\"]",
+      "text": "label",
+      "delayMs": 100
+    }
+  ],
+  "expect": {
+    "outcome": "finding",
+    "rule": "unstable-prop",
+    "component": "FancyRow",
+    "prop": "style",
+    "at": "RowList.tsx:13",
+    "note": "Rule 1: 200 × FancyRow (memo + forwardRef) re-render; style={{ padding: 2 }} at RowList.tsx:13."
+  }
+}

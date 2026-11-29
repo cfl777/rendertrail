@@ -1,0 +1,23 @@
+{
+  "pattern": "Zustand store hook (npm package not available)",
+  "entry": "Cart.tsx",
+  "steps": [
+    {
+      "action": "type",
+      "target": "input[aria-label=\"Item\"]",
+      "text": "milk",
+      "delayMs": 100
+    },
+    {
+      "action": "click",
+      "target": "text=Add"
+    }
+  ],
+  "expect": {
+    "outcome": "error",
+    "mentions": [
+      "zustand"
+    ],
+    "note": "Can not record as is: zustand is an npm package the recorder does not have, so create() is a stand-in and useCartStore is not a function. The error must name zustand as the likely cause and say what to do (a small local store or static data)."
+  }
+}

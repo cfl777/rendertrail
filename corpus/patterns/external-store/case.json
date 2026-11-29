@@ -1,0 +1,22 @@
+{
+  "pattern": "useSyncExternalStore with a module-level store; memo child with no props",
+  "entry": "Counter.tsx",
+  "steps": [
+    {
+      "action": "click",
+      "target": "button"
+    },
+    {
+      "action": "click",
+      "target": "button"
+    },
+    {
+      "action": "click",
+      "target": "button"
+    }
+  ],
+  "expect": {
+    "outcome": "none",
+    "note": "No main problem: each click updates Counter only; StaticList (memo, no props) is skipped. The store update must count as a step (3 clicks)."
+  }
+}

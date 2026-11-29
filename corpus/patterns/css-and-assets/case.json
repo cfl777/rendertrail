@@ -1,0 +1,23 @@
+{
+  "pattern": "Plain CSS, CSS module and image imports (files not sent); memo card with an inline callback",
+  "entry": "Gallery.tsx",
+  "steps": [
+    {
+      "action": "type",
+      "target": "input[aria-label=\"Search photos\"]",
+      "text": "cat",
+      "delayMs": 100
+    }
+  ],
+  "expect": {
+    "outcome": "finding",
+    "rule": "unstable-prop",
+    "component": "Card",
+    "prop": "onSelect",
+    "at": "Gallery.tsx:32",
+    "notTextMentions": [
+      "send these files"
+    ],
+    "note": "Rule 1: 200 × Card (memo) re-render because onSelect is an inline arrow (Gallery.tsx:32). The CSS module (styles.card) and images must not crash the render, and images should not be reported as files to send."
+  }
+}

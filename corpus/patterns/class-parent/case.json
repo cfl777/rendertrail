@@ -1,0 +1,20 @@
+{
+  "pattern": "Class component parent passing an inline object to a memo function child",
+  "entry": "Dashboard.tsx",
+  "steps": [
+    {
+      "action": "type",
+      "target": "input[aria-label=\"Title\"]",
+      "text": "sales",
+      "delayMs": 100
+    }
+  ],
+  "expect": {
+    "outcome": "finding",
+    "rule": "unstable-prop",
+    "component": "Widget",
+    "prop": "options",
+    "at": "Dashboard.tsx:25",
+    "note": "Rule 1 on the function child Widget (memo): options={{ compact: true }} at Dashboard.tsx:25, created in the class render(). Class-component rules are out of scope, but the memo child is a function component."
+  }
+}

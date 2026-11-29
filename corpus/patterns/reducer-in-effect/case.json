@@ -1,0 +1,19 @@
+{
+  "pattern": "useReducer dispatch inside useEffect",
+  "entry": "OrderForm.tsx",
+  "steps": [
+    {
+      "action": "type",
+      "target": "input[aria-label=\"Quantity\"]",
+      "text": "125",
+      "delayMs": 100
+    }
+  ],
+  "expect": {
+    "outcome": "finding",
+    "rule": "state-in-effect",
+    "component": "OrderForm",
+    "at": "OrderForm.tsx:19",
+    "note": "Rule 2 (reducer form): OrderForm dispatches inside useEffect (OrderForm.tsx:19) on every letter; fix: derive quantity and total during render."
+  }
+}

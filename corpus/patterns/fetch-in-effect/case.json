@@ -1,0 +1,19 @@
+{
+  "pattern": "Data fetched with fetch() in useEffect; the input only appears once the data has loaded",
+  "entry": "UserDirectory.tsx",
+  "steps": [
+    {
+      "action": "type",
+      "target": "input[aria-label=\"Search users\"]",
+      "text": "ann",
+      "delayMs": 100
+    }
+  ],
+  "expect": {
+    "outcome": "error",
+    "mentions": [
+      "network"
+    ],
+    "note": "Can not record the typing: the page has no network, fetch fails, the component shows its error state and the input never appears. The error must say the page has no network access and suggest static data, not only that the selector was not found. No hang."
+  }
+}

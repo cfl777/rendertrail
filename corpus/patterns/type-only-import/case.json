@@ -1,0 +1,22 @@
+{
+  "pattern": "import type from a file that was not sent; inline `type` specifier; setState in an effect",
+  "entry": "UserSearch.tsx",
+  "steps": [
+    {
+      "action": "type",
+      "target": "input[aria-label=\"Search users\"]",
+      "text": "user 1",
+      "delayMs": 100
+    }
+  ],
+  "expect": {
+    "outcome": "finding",
+    "rule": "state-in-effect",
+    "component": "UserSearch",
+    "at": "UserSearch.tsx:9",
+    "textMentions": [
+      "Stubbed imports: none."
+    ],
+    "note": "Rule 2: UserSearch sets rows inside useEffect (UserSearch.tsx:9) on every letter. ./types is type-only and must not be listed as a stubbed import."
+  }
+}
