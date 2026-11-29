@@ -230,6 +230,27 @@ describe('findJsxProp', () => {
     expect(findJsxProp(files, 'Row', 'onD')[0]?.fromProp).toEqual({ component: 'E', prop: 'onPick' });
   });
 
+  it('treats a local value made by a plain call or new as created there, but not a hook result or an alias', () => {
+    const files = parse({
+      'F.tsx': [
+        'export function F({ todos, tab, cfg }: Props) {',
+        '  const visible = filterTodos(todos, tab);',
+        '  const sorted = todos.filter(Boolean);',
+        '  const when = new Date(0);',
+        '  const data = useQuery(key);',
+        '  const alias = cfg.options;',
+        '  return <Row a={visible} b={sorted} c={when} d={data} e={alias} />;',
+        '}',
+      ].join('\n'),
+    });
+    const kind = (prop: string) => findJsxProp(files, 'Row', prop)[0]?.valueKind;
+    expect(kind('a')).toBe('local-value');
+    expect(kind('b')).toBe('local-value');
+    expect(kind('c')).toBe('local-value');
+    expect(kind('d')).toBe('other');
+    expect(kind('e')).toBe('other');
+  });
+
   it('keeps only files the entry imports', () => {
     const files = reachableFrom(parseFiles(laggyFiles()), 'SearchPage.fixed.tsx');
     expect(files.map((f) => f.path).sort()).toEqual([
