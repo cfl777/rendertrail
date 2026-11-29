@@ -68,11 +68,15 @@ window.__RT__ = Object.assign(RT, {
 
 // Count user input so each commit can be tagged as caused by input or not.
 // Capture phase on window runs before React's own listeners on the root.
+// Only the event that starts a gesture counts: one key press or one click is one input, however
+// many events it fires. A checkbox click fires click, then input and change after React's update;
+// counting that late `input` made the update an effect started (a follow-up) look like new input.
+// Every step the recorder plays starts with a real keydown or pointerdown (Playwright input).
 let inputSeq = 0;
 const countInput = (): void => {
   inputSeq += 1;
 };
-for (const type of ['input', 'keydown', 'click', 'pointerdown']) window.addEventListener(type, countInput, true);
+for (const type of ['keydown', 'pointerdown']) window.addEventListener(type, countInput, true);
 
 let lastInputSeq = 0;
 let lastDoneAt = -Infinity;
