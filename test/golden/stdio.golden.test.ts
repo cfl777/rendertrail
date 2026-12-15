@@ -55,7 +55,7 @@ describe.skipIf(!built)('stdio smoke test (needs `npm run build`; skipped when d
       });
 
     try {
-      await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smoke', version: '0' } });
+      await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } }, clientInfo: { name: 'smoke', version: '0' } });
       send({ method: 'notifications/initialized' });
       const call = await rpc('tools/call', { name: 'inspect_render', arguments: { ...test, files } });
       const text = call.result?.content?.[0]?.text ?? '';

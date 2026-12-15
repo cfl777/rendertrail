@@ -245,7 +245,7 @@ describe.skipIf(!existsSync(SERVER))('no Chrome left behind by dist/server.js (n
     const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
     const ready = rpc('initialize', {
       protocolVersion: '2025-06-18',
-      capabilities: {},
+      capabilities: { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } },
       clientInfo: { name: 'orphans', version: '0' },
     }).then(() => {
       child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
