@@ -152,7 +152,7 @@ function startServer(env) {
       send({ id: nextId, method, params });
     });
   const exited = new Promise((resolve) => child.on('exit', resolve));
-  const ready = rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'real-code-check', version: '0' } }).then(() =>
+  const ready = rpc('initialize', { protocolVersion: '2025-06-18', capabilities: { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } }, clientInfo: { name: 'real-code-check', version: '0' } }).then(() =>
     send({ method: 'notifications/initialized' }),
   );
   return {

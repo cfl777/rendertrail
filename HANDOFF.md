@@ -134,7 +134,7 @@ const InspectRenderInput = {
   Run id: r_8f2k. To check a fix, call inspect_render again with the changed files and baselineRunId "r_8f2k".
   ```
 
-- **`structuredContent`**: everything the card needs (§8), versioned as `{ schemaVersion: 1, run, findings, keystroke, comparison? }`.
+- **`structuredContent`**: everything the card needs (§8), versioned as `{ schemaVersion: 1, run, findings, keystroke, comparison? }`. Sent only to hosts that advertise MCP Apps (`extensions["io.modelcontextprotocol/ui"]` with the `text/html;profile=mcp-app` MIME type, as Claude Desktop does). Other hosts get the text alone: Claude Code gave the model the structuredContent JSON instead of the text (found in the 0.2.0 end-to-end test, 2026-12-15, owner-approved fix).
 - **`_meta.ui.resourceUri`**: `ui://rendertrail/card.html`, set through `registerAppTool`.
 - **Errors** (the component doesn't render, a selector isn't found, a timeout): return a normal result that explains the problem and lists any stubbed imports, so Claude can fix the input. Don't throw.
 
